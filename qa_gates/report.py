@@ -130,7 +130,7 @@ def coverage_section(data, rows, minimum):
 def mutate(base, files, command, minutes):
     """Run mutmut 2 on the lines the change adds in files for at most minutes; return its exit code, None when stopped.
 
-    The sources are restored afterwards, also when mutmut is stopped in the middle of a mutant.
+    The sources are restored afterwards and mutmut's `.bak` copies removed, also when it is stopped mid-mutant.
     """
     originals = {path: Path(path).read_bytes() for path in files}
     with tempfile.NamedTemporaryFile("wb", suffix=".patch", delete=False) as patch:
@@ -150,6 +150,7 @@ def mutate(base, files, command, minutes):
         for path, original in originals.items():
             if Path(path).read_bytes() != original:
                 Path(path).write_bytes(original)
+            Path(f"{path}.bak").unlink(missing_ok=True)
 
 
 def mutants(lines):
@@ -208,7 +209,7 @@ def mutation_part(base, lines, files, command, minutes):
         return [*heading, "mutmut stopped with a fatal error, see the job log.", ""]
     found = mutants(lines)
     print(f"qa-gates report: {len(found)} mutants on the changed lines", flush=True)
-    stopped = [f"Stopped after {minutes:g} minutes: the mutants it did not reach count as untested.", ""] if exit_code is None else []
+    stopped = [f"Stopped at the {minutes:g}-minute budget: the mutants it did not reach count as untested.", ""] if exit_code is None else []
     section = mutation_section(found)
     return [*section[:2], *stopped, *section[2:], ""]
 

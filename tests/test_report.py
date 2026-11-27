@@ -68,8 +68,9 @@ def test_report_runs_the_suite_under_coverage_and_mutates_the_changed_lines(repo
 def test_mutation_budget_stops_mutmut_and_restores_the_sources(repo):
     command = feature_branch(repo)
     code, _out = repo.run("report", "--base", "main", "--test-command", command, "--no-coverage", "--mutation-minutes", "0.001", "--output", "r.md")
-    assert code == 0 and "Stopped after 0.001 minutes" in Path(repo.root, "r.md").read_text(encoding="utf-8")
+    assert code == 0 and "Stopped at the 0.001-minute budget" in Path(repo.root, "r.md").read_text(encoding="utf-8")
     assert Path(repo.root, "pkg/calc.py").read_text(encoding="utf-8") == BASE + CHANGE
+    assert not Path(repo.root, "pkg/calc.py.bak").exists()
 
 
 def test_coverage_follows_forked_workers(repo):
