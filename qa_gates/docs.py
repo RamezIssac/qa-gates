@@ -21,37 +21,55 @@ ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(\s|$)")
 ADORNMENT = re.compile(r"^([=\-~^\"'`#*+:.])\1{2,}\s*$")
 FIX_HINT = 'state what the product does, or write "Note: do X, and not Y, because Z."'
 AR_DIR = "ar"
+MARKDOWN = (".md", ".markdown")
 
 
-def prose_lines(lines):
-    """Yield (number, line) for the lines outside fenced and reST literal blocks, with inline code removed."""
-    fence, literal_indent = None, None
+def prose_lines(lines, suffix):
+    """Yield (number, line) outside Markdown fences (.md) and reST literal blocks (.rst), with inline code removed."""
+    code = markdown_code(lines) if suffix in MARKDOWN else rst_code(lines) if suffix == ".rst" else set()
     for number, line in enumerate(lines, start=1):
-        indent, opener = len(line) - len(line.lstrip()), FENCE.match(line)
+        if number not in code:
+            yield number, INLINE_CODE.sub("", line)
+
+
+def markdown_code(lines):
+    """Return the line numbers of fenced code blocks, fences included."""
+    code, fence = set(), None
+    for number, line in enumerate(lines, start=1):
+        opener = FENCE.match(line)
         if fence:
+            code.add(number)
             fence = None if opener and opener[1] == fence else fence
-            continue
-        if opener:
+        elif opener:
+            code.add(number)
             fence = opener[1]
+    return code
+
+
+def rst_code(lines):
+    """Return the line numbers of reST literal blocks: the blank or deeper-indented lines after `::` or a code directive."""
+    code, block_indent = set(), None
+    for number, line in enumerate(lines, start=1):
+        indent = len(line) - len(line.lstrip())
+        if block_indent is not None and (not line.strip() or indent > block_indent):
+            code.add(number)
             continue
-        if literal_indent is not None and (not line.strip() or indent > literal_indent):
-            continue
-        literal_indent = indent if LITERAL_BLOCK.search(line) else None
-        yield number, INLINE_CODE.sub("", line)
+        block_indent = indent if LITERAL_BLOCK.search(line) else None
+    return code
 
 
 def prohibition_findings(path, lines, touched):
     """Yield a QA801 finding for each touched prose line phrased as a prohibition, in English or Arabic."""
-    for number, line in prose_lines(lines):
+    for number, line in prose_lines(lines, Path(path).suffix):
         match = PROHIBITION.search(ARABIC_MARKS.sub("", line))
         if match and touched.touches(path, number):
             yield Finding(path, number, "QA801", f'prohibition "{match[1]}": {FIX_HINT}')
 
 
-def heading_count(lines):
+def heading_count(lines, suffix):
     """Count Markdown `#` headings and underlined (Markdown setext or reST) headings outside code blocks."""
     count, previous = 0, ""
-    for _number, line in prose_lines(lines):
+    for _number, line in prose_lines(lines, suffix):
         underline = ADORNMENT.match(line) and previous.strip() and not ADORNMENT.match(previous)
         count += bool(ATX_HEADING.match(line) or underline)
         previous = line
@@ -82,7 +100,8 @@ def parity_findings(path, lines):
     if not other.exists():
         yield Finding(path, 1, "QA802", f"twin page {other} is missing")
         return
-    mine, theirs = heading_count(lines), heading_count(other.read_text(encoding="utf-8", errors="replace").splitlines())
+    theirs = heading_count(other.read_text(encoding="utf-8", errors="replace").splitlines(), other.suffix)
+    mine = heading_count(lines, other.suffix)
     if mine != theirs:
         yield Finding(path, 1, "QA802", f"{mine} headings, its twin {other} has {theirs}")
 

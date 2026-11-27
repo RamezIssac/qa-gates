@@ -133,7 +133,7 @@ def mutate(base, files, command):
     runner = f"sh -c {shlex.quote(command + ' || exit 1')}"
     mutmut = [sys.executable, "-m", "mutmut", "run", "--paths-to-mutate", ",".join(files), "--use-patch-file", patch.name]
     try:
-        return subprocess.run([*mutmut, "--runner", runner, "--CI", "--simple-output"], env=env, check=False).returncode
+        return subprocess.run([*mutmut, "--runner", runner, "--CI", "--no-progress"], env=env, check=False).returncode
     finally:
         os.unlink(patch.name)
 

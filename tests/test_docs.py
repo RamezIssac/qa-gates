@@ -1,6 +1,6 @@
 """Docs language: prohibitions and em dashes on touched prose lines, EN/AR twins with the same headings."""
 
-from qa_gates.docs import heading_count, twin
+from qa_gates.docs import heading_count, prose_lines, twin
 
 EM_DASH = "\u2014"
 
@@ -33,16 +33,16 @@ def test_em_dash_in_docs_pages(repo):
     assert code == 1 and "docs/index.rst:4: QA402" in out
 
 
-def test_rst_literal_blocks_are_code():
-    lines = ["Intro::", "", "    never mind", "Back to prose.", ".. code-block:: python", "", "    # don't", "Done"]
-    from qa_gates.docs import prose_lines
-
-    assert [number for number, _line in prose_lines(lines)] == [1, 4, 5, 8]
+def test_code_blocks_per_format():
+    rst = ["Intro::", "", "    never mind", "Back to prose.", ".. code-block:: python", "", "    # don't", "Done", "Title", "~~~~~", "Text"]
+    assert [number for number, _line in prose_lines(rst, ".rst")] == [1, 4, 5, 8, 9, 10, 11]
+    markdown = ["Text", "~~~", "never", "~~~", "```python", "# don't", "```", "Intro::", "    indented"]
+    assert [number for number, _line in prose_lines(markdown, ".md")] == [1, 8, 9]
 
 
 def test_heading_count_reads_markdown_and_rst():
-    assert heading_count(["# One", "text", "## Two", "```", "# not a heading", "```", "Three", "-----", "", "---"]) == 3
-    assert heading_count(["Title", "=====", "", "Section", "-------", "body"]) == 2
+    assert heading_count(["# One", "text", "## Two", "```", "# not a heading", "```", "Three", "-----", "", "---"], ".md") == 3
+    assert heading_count(["Title", "=====", "", "Section", "~~~~~~~", "body"], ".rst") == 2
 
 
 def test_twin_paths(repo):
