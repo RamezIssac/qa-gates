@@ -1,0 +1,120 @@
+# The rule list: one hook per decided check. Tool versions are pinned in pyproject.toml, thresholds live in qa_gates/.
+# Gates fail the commit or PR; advisory hooks (verbose: true) print and pass.
+
+- id: docstrings
+  name: docstrings on public names (ruff D101 D102 D103 D106, gate)
+  entry: qa-gates ruff --select D101,D102,D103,D106 --anchor signature
+  language: python
+  types: [python]
+  exclude: &code-only (^|/)(migrations|tests?)/|(^|/)(test_[^/]*|[^/]*_tests?|conftest)\.py$
+
+- id: docstring-length
+  name: docstring prose of 1 to 3 sentences (QA403, gate)
+  entry: qa-gates prose --select QA403
+  language: python
+  types: [python]
+  exclude: &no-migrations (^|/)migrations/
+
+- id: type-hints
+  name: type hints (ruff ANN, advisory)
+  entry: qa-gates ruff --select ANN --anchor signature --advisory
+  language: python
+  types: [python]
+  exclude: *code-only
+  verbose: true
+
+- id: complexity
+  name: cognitive complexity of new and changed functions, baseline ratchet (QA601, gate)
+  entry: qa-gates complexity
+  language: python
+  types: [python]
+  exclude: *no-migrations
+
+- id: complexity-baseline
+  name: write qa-baseline.json (manual stage)
+  entry: qa-gates complexity --update-baseline
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [manual]
+
+- id: positional-args
+  name: at most 5 positional arguments (ruff PLR0917, gate)
+  entry: qa-gates ruff --select PLR0917 --anchor signature --ignore-noqa
+  language: python
+  types: [python]
+  exclude: *code-only
+
+- id: size
+  name: returns, branches and statements per function (ruff PLR0911 PLR0912 PLR0915, advisory)
+  entry: qa-gates ruff --select PLR0911,PLR0912,PLR0915 --anchor function --advisory
+  language: python
+  types: [python]
+  exclude: *code-only
+  verbose: true
+
+- id: hotspots
+  name: hotspots, cognitive complexity x recent commits (advisory)
+  entry: qa-gates hotspots
+  language: python
+  types: [python]
+  exclude: *code-only
+  require_serial: true
+  verbose: true
+
+- id: comment-blocks
+  name: comment blocks of at most 2 lines (QA401, gate)
+  entry: qa-gates prose --select QA401
+  language: python
+  types: [python]
+  exclude: *no-migrations
+
+- id: em-dash
+  name: no em dash (QA402, gate)
+  entry: qa-gates prose --select QA402
+  language: python
+  types_or: [python, markdown, rst, html]
+
+- id: private-names
+  name: private names reached from an entry point or another module, new only (QA101 QA102, gate)
+  entry: qa-gates callgraph --select QA101,QA102
+  language: python
+  types: [python]
+  pass_filenames: false
+
+- id: single-use
+  name: private one-line functions called once, new only (QA201, gate)
+  entry: qa-gates callgraph --select QA201
+  language: python
+  types: [python]
+  pass_filenames: false
+
+- id: test-patches
+  name: patch targets in tests on the allowlist (QA501, gate, opt-in)
+  entry: qa-gates patches
+  language: python
+  types: [python]
+  files: (^|/)(tests?|testing)/|(^|/)(test_[^/]*|[^/]*_tests?|conftest)\.py$
+
+- id: duplicates
+  name: new duplicate code (jscpd, gate, opt-in)
+  entry: qa-gates duplicates
+  language: python
+  types: [python]
+  pass_filenames: false
+
+- id: dead-code
+  name: new unused code (vulture, advisory, opt-in)
+  entry: qa-gates dead-code
+  language: python
+  types: [python]
+  pass_filenames: false
+  verbose: true
+
+- id: deptry
+  name: dependency issues seen from the installed project (deptry, advisory, opt-in)
+  entry: qa-gates deptry
+  language: python
+  files: (\.py|requirements[^/]*\.txt|pyproject\.toml|setup\.cfg)$
+  pass_filenames: false
+  verbose: true

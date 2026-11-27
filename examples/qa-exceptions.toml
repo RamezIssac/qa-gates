@@ -1,0 +1,14 @@
+# qa-exceptions.toml at the repository root: the one place a function is allowed past a gate.
+# Every field is required. `function` is path::Class.method (a bare path for module-level findings).
+
+[[exception]]
+function = "mypkg/reports.py::ReportBuilder.__init__"
+rule = "PLR0917"
+reason = "Public switch surface: callers pass these by keyword, and a config object would break the public API."
+date = 2026-11-27
+
+[[exception]]
+function = "mypkg/parser.py::Tokenizer.next_token"
+rule = "QA601"
+reason = "Hand-written state machine; splitting it scatters one table across functions."
+date = 2026-11-27

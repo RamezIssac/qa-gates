@@ -1,0 +1,78 @@
+# Reusable workflow: runs the caller's .pre-commit-config.yaml on the lines a pull request (or push) changes.
+# Call it with `uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1`; README.md lists the inputs.
+name: qa-gates
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "lines: only the lines the change adds or edits (default). files: whole changed files, for new projects."
+        type: string
+        default: lines
+      python-version:
+        description: Python for pre-commit and the hook environments.
+        type: string
+        default: "3.12"
+      install:
+        description: Shell command that installs the project into .venv, needed by the deptry hook. Empty skips it.
+        type: string
+        default: ""
+    secrets:
+      QA_GATES_TOKEN:
+        description: Token with read access to RamezIssac/qa-gates, needed while that repository is private.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-py${{ inputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: Read access to the private hook repository
+        env:
+          TOKEN: ${{ secrets.QA_GATES_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/RamezIssac/qa-gates".insteadOf "https://github.com/RamezIssac/qa-gates"
+          fi
+
+      - name: Install pre-commit
+        run: python -m pip install pre-commit==4.7.0
+
+      - name: Install the project
+        if: inputs.install != ''
+        env:
+          INSTALL: ${{ inputs.install }}
+        run: bash -c "$INSTALL"
+
+      - name: Run the hooks on the change
+        env:
+          QA_GATES_MODE: ${{ inputs.mode }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BASE_BRANCH" ]; then
+            from_ref="origin/$BASE_BRANCH"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            from_ref="$BEFORE"
+          else
+            pre-commit run --all-files --show-diff-on-failure --color always
+            exit
+          fi
+          pre-commit run --from-ref "$from_ref" --to-ref HEAD --show-diff-on-failure --color always
