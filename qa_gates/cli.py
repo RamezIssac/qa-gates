@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from . import callgraph, complexity, extras, lint, patches, prose
+from . import callgraph, complexity, docs, extras, leaks, lint, patches, prose, report
 
 
 def build_parser():
@@ -23,6 +23,14 @@ def build_parser():
     text.add_argument("--select", required=True, help="comma-separated codes out of QA401, QA402, QA403")
     text.add_argument("files", nargs="*")
     text.set_defaults(handler=lambda args: prose.run(args.files, args.select))
+
+    doc = commands.add_parser("docs", help="QA801 prohibitions, QA402 em dash, QA802 EN/AR twin parity on docs pages")
+    doc.add_argument("files", nargs="*")
+    doc.set_defaults(handler=lambda args: docs.run(args.files))
+
+    leak = commands.add_parser("name-leak", help=f"QA701 private names from {leaks.NAMES_ENV} or {leaks.DEFAULT_FILE}")
+    leak.add_argument("files", nargs="*")
+    leak.set_defaults(handler=lambda args: leaks.run(args.files))
 
     cx = commands.add_parser("complexity", help=f"QA601 cognitive complexity over {complexity.LIMIT}, with a baseline ratchet")
     cx.add_argument("--update-baseline", action="store_true", help=f"write {complexity.BASELINE_FILE} and exit")
@@ -56,7 +64,26 @@ def build_parser():
     deps = commands.add_parser("deptry", help="dependency issues (deptry) seen from the project's environment, advisory")
     deps.add_argument("--python", default=".venv/bin/python", help="interpreter of the environment the project is installed in")
     deps.set_defaults(handler=lambda args: extras.deptry(args.python))
+
+    add_report_command(commands)
     return parser
+
+
+def add_report_command(commands):
+    """Add `qa-gates report`: the pull request comment on coverage, mutation testing and the public API."""
+    pr = commands.add_parser("report", help="coverage, mutation testing and public API of a change, as one markdown comment")
+    pr.add_argument("--base", required=True, help="ref the change is measured against (its merge base with HEAD)")
+    pr.add_argument("--test-command", default="", help="shell command that runs the tests (default: detected)")
+    pr.add_argument("--no-coverage", dest="coverage", action="store_false")
+    pr.add_argument("--no-mutation", dest="mutation", action="store_false")
+    pr.add_argument("--public", action="store_true", help="list the public names added, removed or changed")
+    pr.add_argument("--src", action="append", help="source root, repeatable (default: the repository)")
+    pr.add_argument("--coverage-min", type=float, help="fail below this changed-line coverage percentage")
+    pr.add_argument("--output", default="qa-report.md", help="markdown file to write")
+    pr.set_defaults(handler=lambda args: report.run(
+        args.base, test_command=args.test_command, coverage=args.coverage, mutation=args.mutation, public=args.public,
+        roots=args.src or ["."], minimum=args.coverage_min, output=args.output,
+    ))
 
 
 def main(argv=None):

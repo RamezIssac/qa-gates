@@ -70,10 +70,24 @@
   exclude: *no-migrations
 
 - id: em-dash
-  name: no em dash (QA402, gate)
+  name: no em dash in code and HTML (QA402, gate); docs-language covers docs pages
   entry: qa-gates prose --select QA402
   language: python
-  types_or: [python, markdown, rst, html]
+  types_or: [python, html]
+  exclude: (^|/)docs/.*\.html?$
+
+- id: docs-language
+  name: docs pages without prohibitions or em dashes, EN/AR twins in step (QA801 QA402 QA802, gate)
+  entry: qa-gates docs
+  language: python
+  types_or: [markdown, rst, html]
+  files: \.(md|markdown|rst)$|(^|/)docs/
+
+- id: name-leak
+  name: no private project, client or server names (QA701, gate, opt-in, public repositories)
+  entry: qa-gates name-leak
+  language: python
+  types: [text]
 
 - id: private-names
   name: private names reached from an entry point or another module, new only (QA101 QA102, gate)

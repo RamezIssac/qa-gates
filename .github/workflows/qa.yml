@@ -1,5 +1,5 @@
-# Reusable workflow: runs the caller's .pre-commit-config.yaml on the lines a pull request (or push) changes.
-# Call it with `uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1`; README.md lists the inputs.
+# Reusable workflow: the caller's .pre-commit-config.yaml on the lines a change touches, and one PR comment on
+# coverage, mutation testing and the public API. Call it with `uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1`.
 name: qa-gates
 
 on:
@@ -14,16 +14,46 @@ on:
         type: string
         default: "3.12"
       install:
-        description: Shell command that installs the project into .venv, needed by the deptry hook. Empty skips it.
+        description: Shell command that installs the project and its test requirements into .venv (deptry, the report).
+        type: string
+        default: ""
+      coverage:
+        description: Run the tests under coverage and report changed-line and total coverage in the PR comment.
+        type: boolean
+        default: true
+      coverage-min:
+        description: Changed-line coverage percentage the job fails below. Empty reports only.
+        type: string
+        default: ""
+      mutation:
+        description: Mutation testing (mutmut) on the changed lines, reported in the PR comment.
+        type: boolean
+        default: true
+      public:
+        description: List the public names the PR adds, removes or re-signs in the PR comment.
+        type: boolean
+        default: false
+      src:
+        description: Comma-separated source roots for coverage, mutation and the public API. Empty is the repository.
+        type: string
+        default: ""
+      test-command:
+        description: Shell command that runs the tests. Empty picks runtests.py, pytest when configured, else manage.py test.
         type: string
         default: ""
     secrets:
       QA_GATES_TOKEN:
         description: Token with read access to RamezIssac/qa-gates, needed while that repository is private.
         required: false
+      QA_PRIVATE_NAMES:
+        description: Comma-separated private project, client and server names for the name-leak hook.
+        required: false
 
 permissions:
   contents: read
+
+env:
+  PRE_COMMIT_VERSION: "4.7.0"
 
 jobs:
   pre-commit:
@@ -53,7 +83,7 @@ jobs:
           fi
 
       - name: Install pre-commit
-        run: python -m pip install pre-commit==4.7.0
+        run: python -m pip install "pre-commit==$PRE_COMMIT_VERSION"
 
       - name: Install the project
         if: inputs.install != ''
@@ -64,6 +94,7 @@ jobs:
       - name: Run the hooks on the change
         env:
           QA_GATES_MODE: ${{ inputs.mode }}
+          QA_PRIVATE_NAMES: ${{ secrets.QA_PRIVATE_NAMES || vars.QA_PRIVATE_NAMES }}
           BASE_BRANCH: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
@@ -76,3 +107,94 @@ jobs:
             exit
           fi
           pre-commit run --from-ref "$from_ref" --to-ref HEAD --show-diff-on-failure --color always
+
+  report:
+    if: github.event_name == 'pull_request' && (inputs.coverage || inputs.mutation || inputs.public)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Read access to the private hook repository
+        env:
+          TOKEN: ${{ secrets.QA_GATES_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/RamezIssac/qa-gates".insteadOf "https://github.com/RamezIssac/qa-gates"
+          fi
+
+      # The caller's .pre-commit-config.yaml pins the qa-gates revision; the report runs that same revision.
+      - name: Install qa-gates at the revision the hooks use
+        run: |
+          python -m venv "$RUNNER_TEMP/qa-gates"
+          "$RUNNER_TEMP/qa-gates/bin/pip" install -q "pre-commit==$PRE_COMMIT_VERSION"
+          rev=$("$RUNNER_TEMP/qa-gates/bin/python" -c '
+          import yaml
+          repos = yaml.safe_load(open(".pre-commit-config.yaml"))["repos"]
+          print(next(r["rev"] for r in repos if r["repo"].rstrip("/").removesuffix(".git").endswith("/qa-gates")))')
+          "$RUNNER_TEMP/qa-gates/bin/pip" install -q "qa-gates[report] @ git+https://github.com/RamezIssac/qa-gates@$rev"
+
+      - name: Install the project
+        if: inputs.install != ''
+        env:
+          INSTALL: ${{ inputs.install }}
+        run: bash -c "$INSTALL"
+
+      - name: Coverage, mutation testing and public API of the change
+        id: report
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+          COVERAGE: ${{ inputs.coverage }}
+          COVERAGE_MIN: ${{ inputs.coverage-min }}
+          MUTATION: ${{ inputs.mutation }}
+          PUBLIC: ${{ inputs.public }}
+          SRC: ${{ inputs.src }}
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          args=(--base "origin/$BASE_BRANCH" --output "$RUNNER_TEMP/comment.md" --test-command "$TEST_COMMAND")
+          [ "$COVERAGE" = true ] || args+=(--no-coverage)
+          [ "$MUTATION" = true ] || args+=(--no-mutation)
+          [ "$PUBLIC" = true ] && args+=(--public)
+          [ -n "$COVERAGE_MIN" ] && args+=(--coverage-min "$COVERAGE_MIN")
+          IFS=, read -ra roots <<< "$SRC"
+          for root in "${roots[@]}"; do args+=(--src "$root"); done
+          set +e
+          "$RUNNER_TEMP/qa-gates/bin/qa-gates" report "${args[@]}"
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # One comment per PR, updated in place; fork PRs get a read-only token and keep the job summary only.
+      - name: Post or update the PR comment
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" != "$HEAD_SHA" ]; then
+            echo "A newer push owns the comment."; exit 0
+          fi
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- qa-gates report -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
+      - name: Changed-line coverage at or above coverage-min
+        if: steps.report.outputs.status != '0'
+        run: |
+          echo "qa-gates report exited with ${{ steps.report.outputs.status }} (1: changed-line coverage under coverage-min), see the job summary."
+          exit 1

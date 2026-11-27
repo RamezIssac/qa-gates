@@ -54,11 +54,18 @@ class Changes:
 def changes(paths):
     """Return the Changes for paths: every line in files mode, else the lines added or edited since base_commit().
 
-    Renames are followed, and a path unknown to git at the base (untracked or added) counts as wholly new.
+    A path unknown to git at the base (untracked or added) counts as wholly new.
     """
     base = base_commit()
     if mode() == "files" or base is None:
         return Changes(everything=True)
+    lines = added_lines(base)
+    at_base = set(git("ls-tree", "-r", "-z", "--name-only", base).decode().split("\0"))
+    return Changes(lines, {path for path in paths if path not in lines and path not in at_base})
+
+
+def added_lines(base):
+    """Return {path: line numbers} the working tree adds or edits since base, following renames."""
     diff = git("-c", "core.quotePath=false", "diff", "-U0", "--no-ext-diff", "--no-color", "-M", base)
     lines, current = {}, None
     for row in diff.decode(errors="replace").splitlines():
@@ -69,8 +76,7 @@ def changes(paths):
         elif current and (hunk := HUNK.match(row)):
             start, count = int(hunk[1]), int(hunk[2] or 1)
             lines[current].update(range(start, start + count))
-    at_base = set(git("ls-tree", "-r", "-z", "--name-only", base).decode().split("\0"))
-    return Changes(lines, {path for path in paths if path not in lines and path not in at_base})
+    return lines
 
 
 def files_at(commit, roots):
