@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+from . import config
 from .findings import Finding, report
 from .git import changes
 from .prose import em_dash_findings
@@ -107,10 +108,11 @@ def parity_findings(path, lines):
 
 
 def run(paths):
-    """Report prohibitions and em dashes on the touched lines of docs pages, and EN/AR parity of each page."""
-    touched, findings = changes(paths), []
+    """Report prohibitions and em dashes (when enabled) on the touched lines of docs pages, and EN/AR parity of each page."""
+    settings, touched, findings = config.load(), changes(paths), []
     for path in paths:
         lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
         found = [*prohibition_findings(path, lines, touched), *em_dash_findings(path, lines, touched), *parity_findings(path, lines)]
+        found = [finding for finding in found if settings.enabled(finding.code)]
         findings += [finding for finding in found if not (lines and suppressed(lines[finding.line - 1], finding.code))]
     return report(findings)

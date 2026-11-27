@@ -34,3 +34,6 @@ addopts = "-p no:cacheprovider"
 
 [tool.ruff]
 line-length = 130
+
+[tool.qa-gates]
+enable = ["QA402", "QA801"]

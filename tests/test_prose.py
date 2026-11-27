@@ -35,7 +35,16 @@ def test_comment_blocks_over_two_lines(repo):
     assert code == 1 and "m.py:5: QA401 comment block of 3 lines" in out and "m.py:1:" not in out
 
 
+def test_em_dash_is_opt_in(repo):
+    repo.write("m.py", f"NEW = 'c {EM_DASH} d'\n")
+    assert repo.run("prose", "--select", "QA402", "m.py") == (0, "")
+    repo.write(".qa-gates.toml", 'enable = ["QA402"]\n')
+    code, out = repo.run("prose", "--select", "QA402", "m.py")
+    assert code == 1 and "m.py:1: QA402" in out
+
+
 def test_em_dash_on_touched_lines_in_code_and_docs(repo):
+    repo.write(".qa-gates.toml", 'enable = ["QA402"]\n')
     repo.write("m.py", f"OLD = 'a {EM_DASH} b'\n")
     repo.write("README.md", f"Legacy {EM_DASH} text.\n")
     repo.commit()
@@ -44,3 +53,12 @@ def test_em_dash_on_touched_lines_in_code_and_docs(repo):
     code, out = repo.run("prose", "--select", "QA402", "m.py", "README.md")
     assert code == 1 and "m.py:2: QA402" in out and "README.md:2: QA402" in out
     assert "m.py:1:" not in out and "m.py:3:" not in out and "README.md:1:" not in out
+
+
+def test_limits_and_disable_from_settings(repo):
+    repo.write("m.py", '# a\n# b\n# c\nx = 1\n\n\ndef f():\n    """A. B. C. D."""\n')
+    repo.write("pyproject.toml", "[tool.qa-gates]\nmax-comment-lines = 3\nmax-docstring-sentences = 4\n")
+    assert repo.run("prose", "--select", "QA401,QA403", "m.py") == (0, "")
+    repo.write("pyproject.toml", "[tool.qa-gates]\nmax-docstring-sentences = 3\ndisable = [\"QA401\"]\n")
+    code, out = repo.run("prose", "--select", "QA401,QA403", "m.py")
+    assert code == 1 and "QA403 docstring has 4 sentences, 1 to 3 expected" in out and "QA401" not in out

@@ -1,5 +1,5 @@
 # The rule list: one hook per decided check. Tool versions are pinned in pyproject.toml, thresholds live in qa_gates/.
-# Gates fail the commit or PR; advisory hooks (verbose: true) print and pass.
+# Gates fail the commit or PR; advisory hooks (verbose: true) print and pass. House rules read [tool.qa-gates] (qa_gates/config.py).
 
 - id: docstrings
   name: docstrings on public names (ruff D101 D102 D103 D106, gate)
@@ -9,7 +9,7 @@
   exclude: &code-only (^|/)(migrations|tests?)/|(^|/)(test_[^/]*|[^/]*_tests?|conftest)\.py$
 
 - id: docstring-length
-  name: docstring prose of 1 to 3 sentences (QA403, gate)
+  name: docstring prose of 1 to 3 sentences, cap configurable (QA403, gate)
   entry: qa-gates prose --select QA403
   language: python
   types: [python]
@@ -63,21 +63,21 @@
   verbose: true
 
 - id: comment-blocks
-  name: comment blocks of at most 2 lines (QA401, gate)
+  name: comment blocks of at most 2 lines, limit configurable (QA401, gate)
   entry: qa-gates prose --select QA401
   language: python
   types: [python]
   exclude: *no-migrations
 
 - id: em-dash
-  name: no em dash in code and HTML (QA402, gate); docs-language covers docs pages
+  name: no em dash in code and HTML (QA402, gate, off until enabled in [tool.qa-gates]); docs-language covers docs pages
   entry: qa-gates prose --select QA402
   language: python
   types_or: [python, html]
   exclude: (^|/)docs/.*\.html?$
 
 - id: docs-language
-  name: docs pages without prohibitions or em dashes, EN/AR twins in step (QA801 QA402 QA802, gate)
+  name: docs pages, EN/AR twins in step; prohibitions and em dashes when enabled (QA802 QA801 QA402, gate)
   entry: qa-gates docs
   language: python
   types_or: [markdown, rst, html]
