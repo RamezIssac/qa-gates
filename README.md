@@ -3,6 +3,7 @@
 Shared QA gates for Python repositories: pre-commit hooks plus a reusable GitHub workflow that also posts one PR comment on coverage, mutation testing and the public API.
 `.pre-commit-hooks.yaml` owns the rule list, `pyproject.toml` pins the tool versions, `qa_gates/` holds the custom checks and the thresholds.
 A repository adopts it with one pre-commit entry and a short workflow.
+The `qa-checklist` skill in `skills/` covers the checks that need judgment; agents run it before each push.
 
 ## Adopt it
 
@@ -160,9 +161,40 @@ qa-gates report --base origin/main --public --output report.md
 
 The report job installs qa-gates at the `rev` the caller's `.pre-commit-config.yaml` pins for its hooks.
 
-## Next
+## The qa-checklist skill
 
-Milestone 3 is the `qa-checklist` skill: the checks that need judgment (simplify pass, killing the surviving mutants, proof of work, PR wording), run by every worker before pushing.
+`skills/qa-checklist/SKILL.md` is an agent skill: the steps an agent runs on its branch before pushing, in order.
+
+1. The qa-gates hooks on `origin/main...HEAD`; fix each gate finding or record an exception.
+2. A simplify pass over the diff: reuse, single-use one-liners, comment and docstring length, dead code; `git diff --shortstat` before and after.
+3. `qa-gates report` locally: a test for each missed changed line and each non-equivalent surviving mutant, equivalent mutants named.
+4. The proof-of-work folder.
+5. The PR text by the wording rules, checked with the `docs-language` and `name-leak` hooks.
+
+The agent ends with a ticked checklist in its final report.
+
+Install it where the agent harness reads skills, as a copy or a symlink to a clone of qa-gates:
+
+```sh
+git clone https://github.com/RamezIssac/qa-gates ~/src/qa-gates
+
+# Claude Code, every project
+ln -s ~/src/qa-gates/skills/qa-checklist ~/.claude/skills/qa-checklist
+# Claude Code, one project (commit it with the project)
+mkdir -p .claude/skills && cp -r ~/src/qa-gates/skills/qa-checklist .claude/skills/
+# Harnesses that read .agents/skills
+mkdir -p .agents/skills && cp -r ~/src/qa-gates/skills/qa-checklist .agents/skills/
+```
+
+A harness without skill support reads the file directly: point to its path in the project instructions.
+
+The one line for a project's `AGENTS.md` (or `CLAUDE.md`):
+
+```text
+Before each push, run the qa-checklist skill and paste its filled checklist into your final report.
+```
+
+The step 3 report needs the `report` extra installed where the agent runs, see [The pull request report](#the-pull-request-report).
 
 ## Decisions
 
@@ -185,6 +217,7 @@ Milestone 3 is the `qa-checklist` skill: the checks that need judgment (simplify
 | Public API surface | opt-in advisory PR comment: names added, removed, re-signed |
 | Private names | opt-in gate for public repositories; the deny list lives outside qa-gates |
 | Docs language | gate on Markdown, reST and `docs/`: prohibitions, em dashes, EN/AR twin parity |
+| Judgment checks (simplify, surviving mutants, proof of work, PR wording) | one `qa-checklist` skill, run by the agent before each push |
 | Platform | GitHub only for now |
 
 ## Develop
