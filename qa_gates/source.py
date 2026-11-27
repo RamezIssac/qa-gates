@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 DEFINITION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-NOQA = re.compile(r"#\s*noqa(?::\s*(?P<codes>[A-Z0-9, ]+))?")
+NOQA = re.compile(r"(?:#|<!--|\.\.)\s*noqa(?::\s*(?P<codes>[A-Z0-9, ]+))?")
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,6 @@ def enclosing(defs, line):
 
 
 def suppressed(source_line, code):
-    """True when the line carries `# noqa` or `# noqa: CODE` naming code."""
+    """True when the line carries `# noqa` or `# noqa: CODE` naming code (`<!-- noqa -->` or `.. noqa` in docs)."""
     noqa = NOQA.search(source_line)
     return bool(noqa) and (not noqa["codes"] or code in re.split(r"[,\s]+", noqa["codes"]))
