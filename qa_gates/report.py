@@ -7,6 +7,7 @@ import importlib.metadata
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -72,10 +73,11 @@ def measure(command, roots, workdir):
     """Run the tests with coverage in every Python process they start; return (test exit code, coverage JSON or None)."""
     rcfile, data_file, report_file = Path(workdir, "coveragerc"), Path(workdir, ".coverage"), Path(workdir, "coverage.json")
     sources, omit = "\n    ".join(roots), "\n    ".join(OMIT)
-    settings = f"parallel = true\nrelative_files = true\ndata_file = {data_file}\nsource =\n    {sources}\nomit =\n    {omit}\n"
+    settings = f"parallel = true\nconcurrency = multiprocessing,thread\nrelative_files = true\ndata_file = {data_file}\nsource =\n    {sources}\nomit =\n    {omit}\n"
     rcfile.write_text(f"[run]\n{settings}", encoding="utf-8")
     python, env = test_environment()
     ensure_coverage(python, env)
+    print(f"qa-gates report: running the tests under coverage: {command}", flush=True)
     tests = subprocess.run(command, shell=True, env={**env, "COVERAGE_PROCESS_START": str(rcfile)}, check=False)
     tool = [sys.executable, "-m", "coverage"]
     subprocess.run([*tool, "combine", "-q", f"--rcfile={rcfile}"], check=False)
@@ -125,25 +127,42 @@ def coverage_section(data, rows, minimum):
     return lines, below
 
 
-def mutate(base, files, command):
-    """Run mutmut 2 on the lines the change adds in files; return its exit code (1 is a fatal error, as with --CI)."""
+def mutate(base, files, command, minutes):
+    """Run mutmut 2 on the lines the change adds in files for at most minutes; return its exit code, None when stopped.
+
+    The sources are restored afterwards, also when mutmut is stopped in the middle of a mutant.
+    """
+    originals = {path: Path(path).read_bytes() for path in files}
     with tempfile.NamedTemporaryFile("wb", suffix=".patch", delete=False) as patch:
         patch.write(git("diff", "-U0", "--no-ext-diff", "--no-color", base, "--", *files))
     _python, env = test_environment()
     runner = f"sh -c {shlex.quote(command + ' || exit 1')}"
     mutmut = [sys.executable, "-m", "mutmut", "run", "--paths-to-mutate", ",".join(files), "--use-patch-file", patch.name]
+    process = subprocess.Popen([*mutmut, "--runner", runner, "--CI", "--no-progress"], env=env, start_new_session=True)
     try:
-        return subprocess.run([*mutmut, "--runner", runner, "--CI", "--no-progress"], env=env, check=False).returncode
+        return process.wait(timeout=minutes * 60)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        return None
     finally:
         os.unlink(patch.name)
+        for path, original in originals.items():
+            if Path(path).read_bytes() != original:
+                Path(path).write_bytes(original)
 
 
 def mutants(lines):
-    """Return [(path, line, status, diff)] from mutmut's cache for the mutants on the changed lines."""
+    """Return [(path, line, status, diff)] from mutmut's cache for the mutants on the changed lines; none without a cache.
+
+    mutmut may print a cache notice before the XML.
+    """
     command = [sys.executable, "-m", "mutmut", "junitxml", "--untested-policy", "skipped"]
-    junit = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    junit = subprocess.run(command, capture_output=True, text=True, check=False)
+    start = junit.stdout.find("<?xml")
+    cases = ET.fromstring(junit.stdout[start:]).iter("testcase") if junit.returncode == 0 and start >= 0 else ()
     found = []
-    for case in ET.fromstring(junit).iter("testcase"):
+    for case in cases:
         path, line = os.path.normpath(case.get("file")), int(case.get("line"))
         if line in lines.get(path, ()):
             status = next((name for tag, name in MUTANT_STATUS.items() if case.find(tag) is not None), "killed")
@@ -177,29 +196,45 @@ def coverage_part(command, roots, lines, files, minimum):
     return [*failed, *section, ""], below, bool(exit_code)
 
 
-def mutation_part(base, lines, files, command):
-    """Return the markdown lines of mutation testing on the changed source lines."""
+def mutation_part(base, lines, files, command, minutes):
+    """Return the markdown lines of mutation testing on the changed source lines, within a budget of minutes."""
+    heading = ["### Mutation testing", ""]
     if not files:
-        return ["### Mutation testing", "", "No changed source lines to mutate.", ""]
-    if mutate(base, files, command) == 1:
-        return ["### Mutation testing", "", "mutmut stopped with a fatal error, see the job log.", ""]
-    return [*mutation_section(mutants(lines)), ""]
+        return [*heading, "No changed source lines to mutate.", ""]
+    changed = sum(len(lines[path]) for path in files)
+    print(f"qa-gates report: mutating {changed} changed lines in {len(files)} files, at most {minutes:g} minutes", flush=True)
+    exit_code = mutate(base, files, command, minutes)
+    if exit_code == 1:
+        return [*heading, "mutmut stopped with a fatal error, see the job log.", ""]
+    found = mutants(lines)
+    print(f"qa-gates report: {len(found)} mutants on the changed lines", flush=True)
+    stopped = [f"Stopped after {minutes:g} minutes: the mutants it did not reach count as untested.", ""] if exit_code is None else []
+    section = mutation_section(found)
+    return [*section[:2], *stopped, *section[2:], ""]
 
 
-def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False, roots=(".",), minimum=None, output="qa-report.md"):
-    """Write the report on the change since the merge base of base_ref and HEAD; 1 when changed-line coverage is under minimum."""
+def write_report(output, parts):
+    """Write the report's markdown lines to output."""
+    Path(output).write_text("\n".join(parts), encoding="utf-8")
+
+
+def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False, roots=(".",), minimum=None, minutes=30, output="qa-report.md"):
+    """Write the report on the change since the merge base of base_ref and HEAD; 1 when changed-line coverage is under minimum.
+
+    The public API is read before mutmut touches the sources, and the coverage part is on disk before mutation starts.
+    """
     base = git("merge-base", base_ref, "HEAD").decode().strip()
     lines = added_lines(base)
     files, command = source_files(lines, roots), test_command or default_test_command()
     parts, below, tests_failed = [MARKER, "## qa-gates report", "", f"Base `{base[:12]}`, tests: `{command}`.", ""], False, False
+    api = [*surface.section(base, list(roots)), ""] if public else []
     if coverage:
         section, below, tests_failed = coverage_part(command, roots, lines, files, minimum)
         parts += section
+        write_report(output, [*parts, *api])
     if mutation:
         skipped = ["### Mutation testing", "", "Skipped: the tests fail without mutations.", ""]
-        parts += skipped if tests_failed else mutation_part(base, lines, files, command)
-    if public:
-        parts += [*surface.section(base, list(roots)), ""]
-    Path(output).write_text("\n".join(parts), encoding="utf-8")
+        parts += skipped if tests_failed else mutation_part(base, lines, files, command, minutes)
+    write_report(output, [*parts, *api])
     print(f"qa-gates report: wrote {output}")
     return 1 if below else 0

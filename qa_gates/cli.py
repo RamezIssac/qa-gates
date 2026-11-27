@@ -79,10 +79,11 @@ def add_report_command(commands):
     pr.add_argument("--public", action="store_true", help="list the public names added, removed or changed")
     pr.add_argument("--src", action="append", help="source root, repeatable (default: the repository)")
     pr.add_argument("--coverage-min", type=float, help="fail below this changed-line coverage percentage")
+    pr.add_argument("--mutation-minutes", type=float, default=30, help="stop mutation testing after this many minutes")
     pr.add_argument("--output", default="qa-report.md", help="markdown file to write")
     pr.set_defaults(handler=lambda args: report.run(
         args.base, test_command=args.test_command, coverage=args.coverage, mutation=args.mutation, public=args.public,
-        roots=args.src or ["."], minimum=args.coverage_min, output=args.output,
+        roots=args.src or ["."], minimum=args.coverage_min, minutes=args.mutation_minutes, output=args.output,
     ))
 
 

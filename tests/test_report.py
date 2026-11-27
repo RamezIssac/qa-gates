@@ -40,7 +40,8 @@ def test_coverage_section_and_minimum():
     assert spans({1, 2, 3, 7, 9, 10}) == "1-3, 7, 9-10"
 
 
-def test_report_runs_the_suite_under_coverage_and_mutates_the_changed_lines(repo):
+def feature_branch(repo):
+    """Commit BASE with one test on main, then BASE + CHANGE with partial tests on a feature branch."""
     repo.write("pkg/__init__.py", "")
     repo.write("pkg/calc.py", BASE)
     repo.write("tests/test_calc.py", "from pkg.calc import double\n\n\ndef test_double():\n    assert double(2) == 4\n")
@@ -50,7 +51,11 @@ def test_report_runs_the_suite_under_coverage_and_mutates_the_changed_lines(repo
     repo.write("pkg/calc.py", BASE + CHANGE)
     repo.write("tests/test_calc.py", TESTS)
     repo.commit()
-    command = f"{sys.executable} -m pytest -q tests"
+    return f"{sys.executable} -m pytest -q tests"
+
+
+def test_report_runs_the_suite_under_coverage_and_mutates_the_changed_lines(repo):
+    command = feature_branch(repo)
     code, _out = repo.run("report", "--base", "main", "--test-command", command, "--public", "--coverage-min", "90", "--output", "r.md")
     text = Path(repo.root, "r.md").read_text(encoding="utf-8")
     assert code == 1 and text.startswith("<!-- qa-gates report -->")
@@ -58,3 +63,23 @@ def test_report_runs_the_suite_under_coverage_and_mutates_the_changed_lines(repo
     assert "| `pkg/calc.py` | 6 of 8 | 9, 14 |" in text
     assert "mutants on the changed lines:" in text and "survived" in text and "`pkg/calc.py:" in text
     assert "| `pkg.calc.clamp` | function | `(x, low, high)` |" in text
+
+
+def test_mutation_budget_stops_mutmut_and_restores_the_sources(repo):
+    command = feature_branch(repo)
+    code, _out = repo.run("report", "--base", "main", "--test-command", command, "--no-coverage", "--mutation-minutes", "0.001", "--output", "r.md")
+    assert code == 0 and "Stopped after 0.001 minutes" in Path(repo.root, "r.md").read_text(encoding="utf-8")
+    assert Path(repo.root, "pkg/calc.py").read_text(encoding="utf-8") == BASE + CHANGE
+
+
+def test_coverage_follows_forked_workers(repo):
+    repo.write("pkg/__init__.py", "")
+    repo.write("pkg/work.py", "def square(x):\n    return x * x\n")
+    repo.commit()
+    repo.git("checkout", "-q", "-b", "feature")
+    repo.write("pkg/work.py", "def square(x):\n    return x * x\n\n\ndef cube(x):\n    return x * x * x\n")
+    repo.write("run.py", "import multiprocessing\n\nfrom pkg.work import cube\n\nif __name__ == '__main__':\n"
+               "    pool = multiprocessing.get_context('fork').Pool(2)\n    assert pool.map(cube, [2]) == [8]\n    pool.close()\n    pool.join()\n")
+    repo.commit()
+    repo.run("report", "--base", "main", "--test-command", f"{sys.executable} run.py", "--no-mutation", "--output", "r.md")
+    assert "| `pkg/work.py` | 2 of 2 |  |" in Path(repo.root, "r.md").read_text(encoding="utf-8")

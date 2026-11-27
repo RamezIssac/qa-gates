@@ -127,7 +127,7 @@ Note: keep the names file in your home directory and not in the repository, beca
 On a pull request the `report` job runs `qa-gates report` and posts one comment, updated in place on each push:
 
 - **Coverage.** The tests run with coverage in every Python process they start (coverage's `.pth` hook with `COVERAGE_PROCESS_START`). The comment gives changed-line coverage, total coverage, and per changed file the changed lines the tests run and the ones they miss. With `coverage-min` set, the job fails below it, after posting the comment.
-- **Mutation testing.** mutmut 2 mutates the lines the PR adds in source files (tests and migrations left out) and runs the tests against each mutant. The comment counts killed, survived, timeout and untested mutants, and lists each survivor with its `file:line` and diff. A survivor is a missing test, or an equivalent mutant to mark with `# pragma: no mutate` and a reason. Advisory.
+- **Mutation testing.** mutmut 2 mutates the lines the PR adds in source files (tests and migrations left out) and runs the tests against each mutant. The comment counts killed, survived, timeout and untested mutants, and lists each survivor with its `file:line` and diff. A survivor is a missing test, or an equivalent mutant to mark with `# pragma: no mutate` and a reason. After `mutation-minutes` it stops, restores the sources and counts the mutants it did not reach as untested. Advisory.
 - **Public API** (`public: true`). Public module-level names, classes and public methods that the PR adds, removes or re-signs. Public means no leading underscore and not imported; a literal `__all__` decides when the module has one. Test, migration and private modules are left out. Advisory.
 
 The test command defaults to `python runtests.py` when the repository has one, `python -m pytest` when pytest is configured, `python manage.py test` for a Django project, and `python -m pytest` otherwise; `.venv/bin` comes first on `PATH`.
@@ -151,6 +151,7 @@ qa-gates report --base origin/main --public --output report.md
 | `coverage` | `true` | Changed-line and total coverage in the PR comment |
 | `coverage-min` | empty | Changed-line coverage percentage the job fails below; empty reports only |
 | `mutation` | `true` | Mutation testing on the changed lines in the PR comment |
+| `mutation-minutes` | `30` | Time budget for mutation testing; the mutants it does not reach count as untested. The job stops at 60 minutes |
 | `public` | `false` | Public API added, removed or re-signed, in the PR comment |
 | `src` | empty | Comma-separated source roots for coverage, mutation and the public API; empty is the repository |
 | `test-command` | detected | Shell command that runs the tests, see above |

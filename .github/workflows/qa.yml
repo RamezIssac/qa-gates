@@ -29,6 +29,10 @@ on:
         description: Mutation testing (mutmut) on the changed lines, reported in the PR comment.
         type: boolean
         default: true
+      mutation-minutes:
+        description: Time budget for mutation testing; the mutants it does not reach count as untested.
+        type: string
+        default: "30"
       public:
         description: List the public names the PR adds, removes or re-signs in the PR comment.
         type: boolean
@@ -157,11 +161,12 @@ jobs:
           COVERAGE: ${{ inputs.coverage }}
           COVERAGE_MIN: ${{ inputs.coverage-min }}
           MUTATION: ${{ inputs.mutation }}
+          MUTATION_MINUTES: ${{ inputs.mutation-minutes }}
           PUBLIC: ${{ inputs.public }}
           SRC: ${{ inputs.src }}
           TEST_COMMAND: ${{ inputs.test-command }}
         run: |
-          args=(--base "origin/$BASE_BRANCH" --output "$RUNNER_TEMP/comment.md" --test-command "$TEST_COMMAND")
+          args=(--base "origin/$BASE_BRANCH" --output "$RUNNER_TEMP/comment.md" --test-command "$TEST_COMMAND" --mutation-minutes "$MUTATION_MINUTES")
           [ "$COVERAGE" = true ] || args+=(--no-coverage)
           [ "$MUTATION" = true ] || args+=(--no-mutation)
           [ "$PUBLIC" = true ] && args+=(--public)
