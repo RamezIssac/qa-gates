@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from . import callgraph, complexity, docs, extras, leaks, lint, patches, prose, report
+from . import callgraph, checklist, complexity, docs, extras, leaks, lint, patches, prose, report
 
 
 def build_parser():
@@ -66,6 +66,7 @@ def build_parser():
     deps.set_defaults(handler=lambda args: extras.deptry(args.python))
 
     add_report_command(commands)
+    add_checklist_commands(commands)
     return parser
 
 
@@ -85,6 +86,23 @@ def add_report_command(commands):
         args.base, test_command=args.test_command, coverage=args.coverage, mutation=args.mutation, public=args.public,
         roots=args.src or ["."], minimum=args.coverage_min, minutes=args.mutation_minutes, output=args.output,
     ))
+
+
+def add_checklist_commands(commands):
+    """Add `qa-gates checklist` (the ordered steps, custom command steps) and `qa-gates proof` (the fallback proof page)."""
+    steps = commands.add_parser("checklist", help="the project's qa-checklist steps in order, from [tool.qa-gates.checklist]")
+    steps.add_argument("--run", metavar="STEP", help="run this custom command step and print its checklist line")
+    steps.set_defaults(handler=lambda args: checklist.run_step(args.run) if args.run else checklist.show())
+
+    page = commands.add_parser("proof", help="write proofs/<date>_<topic>/index.md when no proof-of-work skill is installed")
+    page.add_argument("--topic", required=True, help="short slug for the folder name")
+    page.add_argument("--checklist", required=True, help="file holding the ticked checklist")
+    page.add_argument("--test-command", required=True, help="shell command that runs the tests; its output tail goes in")
+    page.add_argument("--report", default="qa-report.md", help="qa-gates report output to take the coverage and mutation lines from")
+    page.add_argument("--before", required=True, help="git diff --shortstat before the simplify pass")
+    page.add_argument("--after", required=True, help="git diff --shortstat after the simplify pass")
+    page.set_defaults(handler=lambda args: checklist.proof(
+        args.topic, args.checklist, args.test_command, args.report, (args.before, args.after)))
 
 
 def main(argv=None):

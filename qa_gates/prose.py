@@ -7,13 +7,13 @@ import tokenize
 from dataclasses import replace
 from pathlib import Path
 
+from . import config
 from .findings import Finding, report
 from .git import changes
 from .source import definitions, enclosing, suppressed
 
 EM_DASH = "\u2014"
-MAX_COMMENT_LINES = 2
-MIN_SENTENCES, MAX_SENTENCES = 1, 3
+MIN_SENTENCES = 1
 SECTION = re.compile(
     r"^\s*(Args|Arguments|Parameters|Params|Returns?|Yields?|Raises?|Examples?|Attributes|Notes?|Warnings?|See Also"
     r"|Todo|References|Keyword Args|Keyword Arguments|Other Parameters|Methods)\s*:?\s*$"
@@ -54,16 +54,16 @@ def sentence_count(docstring):
     return len([part for part in SENTENCE_BREAK.split(text) if part.strip()])
 
 
-def python_findings(path, text, select, touched):
+def python_findings(path, text, select, touched, limits):
     """Return the selected QA401, QA402 and QA403 findings of one Python file, each named after its enclosing definition."""
     tree = ast.parse(text)
     defs, lines, found = definitions(tree), text.splitlines(), []
     if "QA401" in select:
-        found += comment_findings(path, text, touched)
+        found += comment_findings(path, text, touched, limits["max-comment-lines"])
     if "QA402" in select:
         found += em_dash_findings(path, lines, touched)
     if "QA403" in select:
-        found += docstring_findings(path, tree, touched)
+        found += docstring_findings(path, tree, touched, limits["max-docstring-sentences"])
     return [
         replace(finding, function=getattr(enclosing(defs, finding.line), "qualname", ""))
         for finding in found
@@ -71,22 +71,22 @@ def python_findings(path, text, select, touched):
     ]
 
 
-def comment_findings(path, text, touched):
-    """Yield a QA401 finding for each touched comment block longer than MAX_COMMENT_LINES."""
+def comment_findings(path, text, touched, limit):
+    """Yield a QA401 finding for each touched comment block longer than limit lines."""
     for start, length in comment_blocks(text):
-        if length > MAX_COMMENT_LINES and touched.touches(path, start, start + length - 1):
-            yield Finding(path, start, "QA401", f"comment block of {length} lines, the limit is {MAX_COMMENT_LINES}")
+        if length > limit and touched.touches(path, start, start + length - 1):
+            yield Finding(path, start, "QA401", f"comment block of {length} lines, the limit is {limit}")
 
 
-def docstring_findings(path, tree, touched):
-    """Yield a QA403 finding for each touched docstring whose prose holds too few or too many sentences."""
+def docstring_findings(path, tree, touched, most):
+    """Yield a QA403 finding for each touched docstring whose prose holds fewer than 1 or more than most sentences."""
     for node in ast.walk(tree):
         docstring = ast.get_docstring(node) if isinstance(node, DOCSTRING_OWNERS) else None
         if docstring is None:
             continue
         expr, count = node.body[0], sentence_count(docstring)
-        if not MIN_SENTENCES <= count <= MAX_SENTENCES and touched.touches(path, expr.lineno, expr.end_lineno):
-            expected = f"{MIN_SENTENCES} to {MAX_SENTENCES} expected before Args:/Returns:"
+        if not MIN_SENTENCES <= count <= most and touched.touches(path, expr.lineno, expr.end_lineno):
+            expected = f"{MIN_SENTENCES} to {most} expected before Args:/Returns:"
             yield Finding(path, expr.lineno, "QA403", f"docstring has {count} sentences, {expected}")
 
 
@@ -98,8 +98,9 @@ def em_dash_findings(path, lines, touched):
 
 
 def run(paths, select):
-    """Report the selected prose rules (QA401, QA402, QA403) on the lines the change touches."""
-    select = set(select.split(","))
+    """Report the selected prose rules (QA401, QA402, QA403) that the project settings enable, on the touched lines."""
+    settings = config.load()
+    select = {code for code in select.split(",") if settings.enabled(code)}
     touched, findings = changes(paths), []
     for path in paths:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
@@ -107,7 +108,7 @@ def run(paths, select):
             findings += em_dash_findings(path, text.splitlines(), touched) if "QA402" in select else []
             continue
         try:
-            findings += python_findings(path, text, select, touched)
+            findings += python_findings(path, text, select, touched, settings.limits)
         except (SyntaxError, tokenize.TokenError):
             print(f"{path}: not checked, it does not parse")
     return report(findings)

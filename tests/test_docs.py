@@ -6,6 +6,7 @@ EM_DASH = "\u2014"
 
 
 def test_prohibitions_on_touched_prose_lines_only(repo):
+    repo.write(".qa-gates.toml", 'enable = ["QA801"]\n')
     repo.write("guide.md", "# Guide\n\nYou never edit this by hand.\n")
     repo.commit()
     page = (
@@ -23,12 +24,16 @@ def test_prohibitions_on_touched_prose_lines_only(repo):
     assert 'guide.md:4: QA801 prohibition "Don\'t": state what the product does, or write "Note: do X' in out
     assert 'guide.md:11: QA801 prohibition "أبدا"' in out
     assert out.count("QA801") == 2
+    repo.write(".qa-gates.toml", "")
+    assert repo.run("docs", "guide.md") == (0, "")
 
 
-def test_em_dash_in_docs_pages(repo):
+def test_em_dash_in_docs_pages_only_when_enabled(repo):
     repo.write("docs/index.rst", "Title\n=====\n\nPlain text.\n")
     repo.commit()
     repo.write("docs/index.rst", f"Title\n=====\n\nPlain text {EM_DASH} with a dash.\n")
+    assert repo.run("docs", "docs/index.rst") == (0, "")
+    repo.write("pyproject.toml", '[tool.qa-gates]\nenable = ["QA402"]\n')
     code, out = repo.run("docs", "docs/index.rst")
     assert code == 1 and "docs/index.rst:4: QA402" in out
 

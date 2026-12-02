@@ -1,0 +1,109 @@
+"""Project settings: `[tool.qa-gates]` in pyproject.toml or the top level of .qa-gates.toml, one of the two."""
+
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+PYPROJECT, STANDALONE = "pyproject.toml", ".qa-gates.toml"
+HOUSE_RULES = {"QA401": True, "QA402": False, "QA403": True, "QA801": False}  # code: on by default
+LIMITS = {"max-comment-lines": 2, "max-docstring-sentences": 3}
+BUILTIN_STEPS = ("gates", "simplify", "mutants", "proof", "pr-text")
+TOP_KEYS = {"enable", "disable", *LIMITS, "checklist"}
+CHECKLIST_KEYS = {"skip", "step"}
+STEP_KEYS = {"name", "run", "instruction", "after", "required"}
+
+
+@dataclass(frozen=True)
+class Step:
+    """One checklist step: a built-in, a shell command (pass on exit code 0) or an instruction the agent follows."""
+
+    name: str
+    run: str = ""
+    instruction: str = ""
+    required: bool = True
+    skipped: bool = False
+
+    @property
+    def kind(self):
+        """`builtin`, `command` or `instruction`."""
+        return "command" if self.run else "instruction" if self.instruction else "builtin"
+
+
+@dataclass(frozen=True)
+class Settings:
+    """The resolved settings: which house rules are on, their limits, and the ordered checklist."""
+
+    rules: dict = field(default_factory=lambda: dict(HOUSE_RULES))
+    limits: dict = field(default_factory=lambda: dict(LIMITS))
+    steps: tuple = tuple(Step(name) for name in BUILTIN_STEPS)
+    source: str = ""
+
+    def enabled(self, code):
+        """True unless `code` is a house rule switched off; the objective rules are always on."""
+        return self.rules.get(code, True)
+
+
+def load(root="."):
+    """Read the settings under root; a malformed table stops the hook with its file and key."""
+    pyproject, standalone = Path(root, PYPROJECT), Path(root, STANDALONE)
+    table = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {}).get("qa-gates") if pyproject.exists() else None
+    if table is not None and standalone.exists():
+        raise SystemExit(f"qa-gates settings: both {PYPROJECT} [tool.qa-gates] and {STANDALONE} exist, keep one")
+    source = PYPROJECT if table is not None else STANDALONE
+    if table is None:
+        table = tomllib.loads(standalone.read_text(encoding="utf-8")) if standalone.exists() else {}
+    try:
+        return parse(table, source)
+    except ValueError as error:
+        raise SystemExit(f"{source}: {error}") from None
+
+
+def parse(table, source=""):
+    """Return Settings from the qa-gates table; raise ValueError naming the first bad key."""
+    unknown(table, TOP_KEYS, "")
+    enable, disable = set(table.get("enable", [])), set(table.get("disable", []))
+    for code in sorted((enable | disable) - set(HOUSE_RULES)):
+        raise ValueError(f"{code} is not a configurable rule, choose from {sorted(HOUSE_RULES)}")
+    if enable & disable:
+        raise ValueError(f"{sorted(enable & disable)} both enabled and disabled")
+    rules = {code: (code in enable) or (default and code not in disable) for code, default in HOUSE_RULES.items()}
+    limits = {name: table.get(name, default) for name, default in LIMITS.items()}
+    for name, value in limits.items():
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ValueError(f"{name} must be a whole number of at least 1, found {value!r}")
+    return Settings(rules, limits, checklist(table.get("checklist", {})), source)
+
+
+def checklist(table):
+    """Return the ordered steps: built-ins (skipped ones kept, marked), custom steps placed after their `after` step."""
+    unknown(table, CHECKLIST_KEYS, "checklist.")
+    skip = set(table.get("skip", []))
+    for name in sorted(skip - set(BUILTIN_STEPS)):
+        raise ValueError(f"checklist.skip: {name} is not a built-in step, choose from {list(BUILTIN_STEPS)}")
+    steps = [Step(name, skipped=name in skip) for name in BUILTIN_STEPS]
+    for number, entry in enumerate(table.get("step", []), start=1):
+        step, after = custom_step(entry, number, {step.name for step in steps})
+        position = next((index for index, placed in enumerate(steps) if placed.name == after), None)
+        if after and position is None:
+            raise ValueError(f"checklist.step {number}: after = {after!r} names no earlier step")
+        steps.insert(len(steps) if position is None else position + 1, step)
+    return tuple(steps)
+
+
+def custom_step(entry, number, taken):
+    """Validate one [[checklist.step]] table and return (Step, the name it comes after)."""
+    where = f"checklist.step {number}"
+    unknown(entry, STEP_KEYS, f"{where}: ")
+    name = str(entry.get("name", "")).strip()
+    if not name or name in taken:
+        raise ValueError(f"{where}: name {name!r} is empty or already used")
+    if bool(entry.get("run")) == bool(entry.get("instruction")):
+        raise ValueError(f"{where}: give exactly one of run or instruction")
+    step = Step(name, entry.get("run", ""), entry.get("instruction", ""), bool(entry.get("required", True)))
+    return step, entry.get("after", "")
+
+
+def unknown(table, allowed, prefix):
+    """Raise ValueError on the first key of table outside allowed."""
+    for key in sorted(set(table) - allowed):
+        raise ValueError(f"unknown key {prefix}{key}")
