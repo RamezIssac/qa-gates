@@ -152,7 +152,7 @@ qa-gates report --base origin/main --public --output report.md
 | `public` | `false` | Public API added, removed or re-signed, in the PR comment |
 | `src` | empty | Comma-separated source roots for coverage, mutation and the public API; empty is the repository |
 | `test-command` | detected | Shell command that runs the tests, see [The pull request report](#the-pull-request-report) |
-| secret `QA_GATES_TOKEN` | none | Read access to qa-gates while it is private |
+| secret `QA_GATES_TOKEN` | none | Optional token with read access to qa-gates, for a caller that cannot read it anonymously |
 | secret `QA_PRIVATE_NAMES` | none | The `name-leak` deny list, comma separated (a variable of that name also works) |
 
 The report job installs qa-gates at the `rev` the caller's `.pre-commit-config.yaml` pins for its hooks.

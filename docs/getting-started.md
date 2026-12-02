@@ -45,13 +45,6 @@ git add qa-baseline.json
 
 Commit it with the two files above. From then on a function in the baseline may not get more complex, see [Exceptions and the baseline](configuration.md#exceptions-and-the-baseline).
 
-## While qa-gates is private
-
-A calling repository needs two things:
-
-1. In qa-gates, Settings > Actions > General > Access: "Accessible from repositories owned by the user". This lets callers use the workflow.
-2. A secret `QA_GATES_TOKEN` in the calling repository (fine-grained token, read access to qa-gates contents). pre-commit clones the hook repository with it; the caller's own `GITHUB_TOKEN` cannot read another private repository.
-
 ## Next
 
 - [Configuration reference](configuration.md): every hook, rule code, option and default.

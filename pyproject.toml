@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,9 @@ name = "qa-gates"
 version = "0.1.0"
 description = "Shared QA gates: pre-commit hooks and a reusable GitHub workflow"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Ramez Ashraf"}]
 requires-python = ">=3.11"
 # The pinned tool versions every hook runs with; bump them here and tag a release.
 dependencies = [
