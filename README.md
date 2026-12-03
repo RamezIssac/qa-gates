@@ -1,23 +1,50 @@
 # qa-gates
 
-Shared QA gates for Python repositories: pre-commit hooks plus a reusable GitHub workflow that also posts one PR comment on coverage, mutation testing and the public API.
-The `qa-checklist` agent skill in `skills/` covers the checks that need judgment; agents run it before each push.
+QA gates for Python repositories, in three parts:
+
+- **pre-commit hooks** that check docstrings, complexity, arguments, comments, private-name use and more on every commit;
+- a **reusable GitHub workflow** that runs the same hooks on each pull request and posts one comment on coverage, mutation testing and the public API;
+- the **`qa-checklist` agent skill** for the checks that need judgment, run by a coding agent before each push.
+
+By default a gate fails only on the lines a change adds or edits. Legacy code outside the change passes.
 
 ## Adopt it
 
-1. `.pre-commit-config.yaml`: one entry for `https://github.com/RamezIssac/qa-gates` with the hook ids.
-2. `.github/workflows/qa.yml`: `uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1`.
-3. `pre-commit run complexity-baseline --hook-stage manual`, then commit `qa-baseline.json`.
+1. `.pre-commit-config.yaml`: one entry with `repo: https://github.com/RamezIssac/qa-gates`, `rev: v1` and the hook ids.
+2. `.github/workflows/qa.yml`: a job with `uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1` on `pull_request`.
+3. Write the complexity baseline and commit it: `pre-commit run complexity-baseline --hook-stage manual`, then `git add qa-baseline.json`.
+4. Optional: install the skill where your agent reads skills, for example `ln -s ~/src/qa-gates/skills/qa-checklist ~/.claude/skills/qa-checklist`, and add one line to `AGENTS.md`. See [The qa-checklist skill](docs/checklist.md).
 
 The full snippets are in [Getting started](docs/getting-started.md).
+
+## The checks
+
+| Gates (fail the commit or PR) | Advisory (print and pass) |
+|---|---|
+| Docstrings on public names, docstring length (1 to 3 sentences) | Type hints |
+| Cognitive complexity at most 15, no rise over the baseline | Size: returns, branches, statements |
+| At most 5 positional arguments | Hotspots: complexity times recent commits |
+| Comment blocks of at most 2 lines | Dead code (opt-in) |
+| Private functions used from outside, private one-liners called once | Dependency check with deptry (opt-in) |
+| Docs pages: EN/AR twins in step; em dashes and prohibition wording when enabled | PR comment: coverage, mutation testing, public API |
+| Opt-in: private names in a public repository, test patch targets, duplicate code | |
+
+Every hook and rule code is listed in the [Configuration reference](docs/configuration.md#hooks-and-rule-codes). Leave an id out of `hooks:` to opt out of it.
+
+## Exceptions and the baseline
+
+- `qa-exceptions.toml` at the repository root is the one place a function is allowed past a gate. Each entry names the function, the rule, a reason and a date. See [examples/qa-exceptions.toml](examples/qa-exceptions.toml).
+- `qa-baseline.json` records every function over complexity 15 with its score. A change may not raise a recorded score or add an entry; when a function gets simpler, rerun the baseline hook to lock the lower score in.
+
+Details: [Exceptions and the baseline](docs/configuration.md#exceptions-and-the-baseline).
 
 ## Documentation
 
 | Page | Holds |
 |---|---|
-| [Getting started](docs/getting-started.md) | Adoption in 3 steps, access while qa-gates is private |
-| [Configuration reference](docs/configuration.md) | Every hook and rule code, house rules and their defaults, the settings file, which findings count, exceptions and the baseline, private names, the PR report, workflow inputs, decisions |
-| [The qa-checklist skill](docs/checklist.md) | Steps, install per harness, the `AGENTS.md` line, checklist configuration and custom steps, the proof fallback |
+| [Getting started](docs/getting-started.md) | Adoption in 3 steps |
+| [Configuration reference](docs/configuration.md) | Every hook and rule code, house rules, the settings file, which findings count, exceptions and the baseline, private names, the PR report, workflow inputs |
+| [The qa-checklist skill](docs/checklist.md) | Steps, install per harness, the `AGENTS.md` line, custom steps |
 | [FAQ](docs/faq.md) | Opting out, the exceptions file, the baseline, private names |
 
 ## Develop
@@ -29,3 +56,7 @@ pre-commit try-repo /path/to/qa-gates complexity --all-files   # from another re
 ```
 
 The test suite also runs every default gate on this repository in files mode.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

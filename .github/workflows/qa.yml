@@ -47,7 +47,7 @@ on:
         default: ""
     secrets:
       QA_GATES_TOKEN:
-        description: Token with read access to RamezIssac/qa-gates, needed while that repository is private.
+        description: Optional token with read access to RamezIssac/qa-gates, for a caller that cannot read it anonymously.
         required: false
       QA_PRIVATE_NAMES:
         description: Comma-separated private project, client and server names for the name-leak hook.
@@ -78,7 +78,7 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-py${{ inputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
-      - name: Read access to the private hook repository
+      - name: Read access to the hook repository with QA_GATES_TOKEN
         env:
           TOKEN: ${{ secrets.QA_GATES_TOKEN }}
         run: |
@@ -129,7 +129,7 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
 
-      - name: Read access to the private hook repository
+      - name: Read access to the hook repository with QA_GATES_TOKEN
         env:
           TOKEN: ${{ secrets.QA_GATES_TOKEN }}
         run: |
