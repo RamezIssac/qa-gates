@@ -9,7 +9,7 @@ description = "Shared QA gates: pre-commit hooks and a reusable GitHub workflow"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{name = "Ramez Ashraf"}]
+authors = [{name = "Ramez Issac"}]
 requires-python = ">=3.11"
 # The pinned tool versions every hook runs with; bump them here and tag a release.
 dependencies = [
