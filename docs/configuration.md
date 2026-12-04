@@ -123,7 +123,7 @@ Note: keep the names file in your home directory and not in the repository, beca
 
 On a pull request the `report` job runs `qa-gates report` and posts one comment, updated in place on each push:
 
-- **Coverage.** The tests run with coverage in every Python process they start (coverage's `.pth` hook with `COVERAGE_PROCESS_START`). The comment gives changed-line coverage, total coverage, and per changed file the changed lines the tests run and the ones they miss. With `coverage-min` set, the job fails below it, after posting the comment.
+- **Coverage.** The tests run with coverage in every Python process they start (coverage's `.pth` hook with `COVERAGE_PROCESS_START`). The comment gives changed-line coverage, total coverage, and per changed file the changed lines the tests run and the ones they miss. With `coverage-min` set, the job fails below it, after posting the comment (unless `advisory` is on).
 - **Mutation testing.** mutmut 2 mutates the lines the PR adds in source files (tests and migrations left out) and runs the tests against each mutant. The comment counts killed, survived, timeout and untested mutants, and lists each survivor with its `file:line` and diff. A survivor is a missing test, or an equivalent mutant to mark with `# pragma: no mutate` and a reason. After `mutation-minutes` it stops, restores the sources and counts the mutants it did not reach as untested. Advisory.
 - **Public API** (`public: true`). Public module-level names, classes and public methods that the PR adds, removes or re-signs. Public means no leading underscore and not imported; a literal `__all__` decides when the module has one. Test, migration and private modules are left out. Advisory.
 
@@ -152,10 +152,24 @@ qa-gates report --base origin/main --public --output report.md
 | `public` | `false` | Public API added, removed or re-signed, in the PR comment |
 | `src` | empty | Comma-separated source roots for coverage, mutation and the public API; empty is the repository |
 | `test-command` | detected | Shell command that runs the tests, see [The pull request report](#the-pull-request-report) |
+| `advisory` | `false` | Report hook findings and coverage under `coverage-min` in the job summary and PR comment without failing the run; pre-commit and report errors still fail |
 | secret `QA_GATES_TOKEN` | none | Optional token with read access to qa-gates, for a caller that cannot read it anonymously |
 | secret `QA_PRIVATE_NAMES` | none | The `name-leak` deny list, comma separated (a variable of that name also works) |
 
 The report job installs qa-gates at the `rev` the caller's `.pre-commit-config.yaml` pins for its hooks.
+
+An advisory caller, for a project adopting qa-gates before it gates on it:
+
+```yaml
+jobs:
+  qa:
+    uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1
+    secrets: inherit
+    permissions: {contents: read, pull-requests: write}
+    with:
+      advisory: true
+      coverage-min: "80"
+```
 
 ## Decisions
 
