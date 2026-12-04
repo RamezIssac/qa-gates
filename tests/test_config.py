@@ -32,7 +32,7 @@ def test_defaults_without_a_settings_file(tmp_path):
     settings = config.load(tmp_path)
     assert settings.rules == {"QA401": True, "QA402": False, "QA403": True, "QA801": False}
     assert settings.limits == {"max-comment-lines": 2, "max-docstring-sentences": 3}
-    assert [step.name for step in settings.steps] == ["gates", "simplify", "mutants", "proof", "pr-text"]
+    assert [step.name for step in settings.steps] == ["gates", "interaction", "simplify", "mutants", "proof", "pr-text"]
     assert settings.enabled("QA101")
 
 
@@ -71,11 +71,17 @@ def test_malformed_settings_name_the_key(table, message):
         config.parse(table)
 
 
+def test_interaction_step_can_be_skipped():
+    steps = config.parse({"checklist": {"skip": ["interaction"]}}).steps
+    assert [(step.name, step.skipped) for step in steps][:3] == [("gates", False), ("interaction", True), ("simplify", False)]
+
+
 def test_checklist_orders_custom_steps_and_shows_skipped_ones(repo):
     repo.write("pyproject.toml", CHECKLIST)
     assert repo.run("checklist") == (0, """qa-checklist (pyproject.toml)
 - [ ] gates
 - [ ] migrations (command): exit 0
+- [ ] interaction
 - [ ] simplify
 - [-] mutants: skipped by pyproject.toml [checklist] skip
 - [ ] lint-docs (command): echo broken; exit 3
