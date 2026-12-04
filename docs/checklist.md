@@ -7,14 +7,15 @@
 | Step | Name | What the agent does |
 |---|---|---|
 | 1 | `gates` | Runs the hooks on `origin/main...HEAD`, fixes each gate finding or records an exception |
-| 2 | `simplify` | Reviews the diff for reuse, duplicates, single-use one-liners, comment and docstring length, dead code; `git diff --shortstat` before and after |
-| 3 | `mutants` | Runs `qa-gates report` locally, adds a test per missed changed line and per non-equivalent surviving mutant, names equivalent mutants |
-| 4 | `proof` | Builds the proof folder: the `proof-of-work` skill when installed, else `qa-gates proof` |
-| 5 | `pr-text` | Writes the PR text as facts and numbers, checks it with the `docs-language` and `name-leak` hooks |
+| 2 | `interaction` | On each changed form, dialog, wizard, CLI prompt, confirmation or message to a person: drops questions the case already settles, disables inputs that other inputs make irrelevant, asks each thing once; `n/a` when the change has none |
+| 3 | `simplify` | Reviews the diff for reuse, duplicates, single-use one-liners, comment and docstring length, dead code; `git diff --shortstat` before and after |
+| 4 | `mutants` | Runs `qa-gates report` locally, adds a test per missed changed line and per non-equivalent surviving mutant, names equivalent mutants |
+| 5 | `proof` | Builds the proof folder: the `proof-of-work` skill when installed, else `qa-gates proof` |
+| 6 | `pr-text` | Writes the PR text as facts and numbers, checks it with the `docs-language` and `name-leak` hooks |
 
 The agent starts with `qa-gates checklist`, which prints the project's steps in order, and ends with that list ticked in its final report.
 
-The simplify step depends on no particular harness. Where the harness has a built-in simplify or review command (for example `/simplify` in Claude Code), the agent may run it for step 2 and still records the shortstat before and after.
+The simplify step depends on no particular harness. Where the harness has a built-in simplify or review command (for example `/simplify` in Claude Code), the agent may run it for step 3 and still records the shortstat before and after.
 
 ## Install
 
@@ -33,7 +34,7 @@ mkdir -p .agents/skills && cp -r ~/src/qa-gates/skills/qa-checklist .agents/skil
 
 A harness without skill support reads the file directly: point to its path in the project instructions.
 
-Steps 3 and 4 call `qa-gates report`, `qa-gates checklist` and `qa-gates proof`, so the agent's environment needs qa-gates with the `report` extra:
+Steps 4 and 5 call `qa-gates report`, `qa-gates checklist` and `qa-gates proof`, so the agent's environment needs qa-gates with the `report` extra:
 
 ```sh
 pip install "qa-gates[report] @ git+https://github.com/RamezIssac/qa-gates@v1"
@@ -51,13 +52,15 @@ The checklist reads `[tool.qa-gates.checklist]` in `pyproject.toml`, or `[checkl
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `skip` | list of step names | `[]` | Built-in steps to skip: `gates`, `simplify`, `mutants`, `proof`, `pr-text` |
+| `skip` | list of step names | `[]` | Built-in steps to skip: `gates`, `interaction`, `simplify`, `mutants`, `proof`, `pr-text` |
 | `step` | array of tables | none | Custom steps, in the order given |
 | `step.name` | text | required | Unique, and not a built-in name |
 | `step.run` | shell command | | Passes on exit code 0; give `run` or `instruction`, one of the two |
 | `step.instruction` | text | | What the agent does at this point |
 | `step.after` | step name | the end | Places the step right after a built-in or an earlier custom step, skipped ones included |
 | `step.required` | true or false | `true` | A failing required step leaves the checklist unfinished; `false` makes it advisory |
+
+Every built-in step is in the list unless `skip` names it: a project with its own `[checklist]` table gets a new built-in step on upgrade, and `skip = ["interaction"]` leaves it out. A custom step with `after = "gates"` lands between `gates` and `interaction`.
 
 A skipped step stays in the list as `- [-] name: skipped by ...`, visible in the final report.
 
@@ -86,6 +89,7 @@ after = "proof"
 qa-checklist (pyproject.toml)
 - [ ] gates
 - [ ] migrations (command): python manage.py makemigrations --check --dry-run
+- [ ] interaction
 - [ ] simplify
 - [-] mutants: skipped by pyproject.toml [checklist] skip
 - [ ] proof
@@ -109,7 +113,7 @@ after = "gates"
 
 ## Proof without the proof-of-work skill
 
-When no `proof-of-work` skill is installed and the project has no proof convention of its own, step 4 writes a minimal page:
+When no `proof-of-work` skill is installed and the project has no proof convention of its own, step 5 writes a minimal page:
 
 ```sh
 qa-gates proof --topic retry-window --checklist checklist.txt --test-command "python -m pytest -q" \

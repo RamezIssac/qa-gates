@@ -19,7 +19,7 @@ git fetch origin && git diff --shortstat "$BASE"...HEAD
 qa-gates checklist                    # the steps in order, from [tool.qa-gates.checklist] or .qa-gates.toml
 ```
 
-Work down that list. It holds the five built-in steps below plus the project's custom steps:
+Work down that list. It holds the six built-in steps below plus the project's custom steps:
 
 - `- [-] name: skipped by ...`: the project skips it. Keep the line as printed in the final checklist.
 - `(command)`: run `qa-gates checklist --run <name>` at that point; it prints the ticked or unticked line. Fix and rerun until a required step passes.
@@ -36,12 +36,26 @@ pre-commit run --from-ref "$BASE" --to-ref HEAD
 
 - Fix each gate finding in the code. Hooks, rule codes and limits: [Configuration reference](https://github.com/RamezIssac/qa-gates/blob/main/docs/configuration.md#hooks-and-rule-codes); what counts as part of the change: [Which findings count](https://github.com/RamezIssac/qa-gates/blob/main/docs/configuration.md#which-findings-count).
 - A finding that stays gets a `qa-exceptions.toml` entry with a reason a reviewer accepts ([Exceptions and the baseline](https://github.com/RamezIssac/qa-gates/blob/main/docs/configuration.md#exceptions-and-the-baseline)). Count these entries.
-- Read the advisory output too (`type-hints`, `size`, `hotspots`). A hotspot the change touches is the first candidate for step 2.
+- Read the advisory output too (`type-hints`, `size`, `hotspots`). A hotspot the change touches is the first candidate for step 3.
 - A repository that has not adopted qa-gates: copy the hook list from [Getting started](https://github.com/RamezIssac/qa-gates/blob/main/docs/getting-started.md#1-add-the-hooks) into an untracked file such as `.git/qa-gates.yaml` and add `-c .git/qa-gates.yaml`.
 
 Commit the fixes and run the hooks again until they pass.
 
-## 2. simplify
+## 2. interaction
+
+The step covers what the change adds or alters in how the product deals with a person: web forms, dialogs, wizards, CLI prompts, confirmations, messages an agent sends a person. A change with none of these ticks it `n/a` with one line saying so. On each changed interaction, look for:
+
+| Look for | Action |
+|---|---|
+| A question, confirmation or prompt whose answer the case already settles (known state, an earlier input, a value the rules fix) | drop it, use the settled answer |
+| An input that the values of other inputs make irrelevant | disable it while irrelevant, enable it when it applies |
+| The same thing asked twice, in one flow or across steps | ask once, reuse the answer |
+
+Fix each in the change and commit. The tick line names the interactions checked and what was removed or disabled.
+
+Credit: Ankit Jain (Aviator) brought the redundancy idea to the surface in his AI Engineer talk "Fighting Slop", https://youtu.be/Hs6nyeN5-bw.
+
+## 3. simplify
 
 Record `git diff --shortstat "$BASE"...HEAD`. The pass needs no particular harness: a built-in such as `/simplify` in Claude Code may do it. Otherwise read the whole diff as a reviewer and look for:
 
@@ -57,7 +71,7 @@ Record `git diff --shortstat "$BASE"...HEAD`. The pass needs no particular harne
 
 Run the tests and the hooks, commit, and record the shortstat again. The checklist carries both.
 
-## 3. mutants
+## 4. mutants
 
 Run the PR report locally ([The pull request report](https://github.com/RamezIssac/qa-gates/blob/main/docs/configuration.md#the-pull-request-report)):
 
@@ -73,22 +87,22 @@ Export the environment the tests need first (settings, secrets, database). `--te
   - *Equivalent*: no input can tell the two apart. Mark the line `# pragma: no mutate`, name it in the PR text as `file:line` with one line of reason.
 - **Untested mutants** (budget ran out): raise `--mutation-minutes` or narrow `--test-command`, run again.
 
-Repeat until every survivor is killed or named equivalent. Record coverage and killed, survived, equivalent counts before and after; keep `qa-report.md` for step 4, then delete it and `.mutmut-cache`.
+Repeat until every survivor is killed or named equivalent. Record coverage and killed, survived, equivalent counts before and after; keep `qa-report.md` for step 5, then delete it and `.mutmut-cache`.
 
-## 4. proof
+## 5. proof
 
-- With the `proof-of-work` skill installed: invoke it. Add the numbers from steps 2 and 3 and the ticked checklist.
+- With the `proof-of-work` skill installed: invoke it. Add the numbers from steps 3 and 4 and the ticked checklist.
 - With a project proof convention: follow it, with the same numbers.
 - With neither: save the ticked checklist to a file and write the minimal page:
 
 ```sh
 qa-gates proof --topic <slug> --checklist checklist.txt --test-command "<the test command>" \
-  --report qa-report.md --before "<shortstat before step 2>" --after "<shortstat after step 2>"
+  --report qa-report.md --before "<shortstat before step 3>" --after "<shortstat after step 3>"
 ```
 
 It writes `proofs/<date>_<topic>/index.md`. Keep the proof folder out of the commit.
 
-## 5. pr-text
+## 6. pr-text
 
 Write the title and body as facts:
 
@@ -114,6 +128,7 @@ Paste the `qa-gates checklist` lines into the final report, filled in. Every lin
 qa-checklist (pyproject.toml)
 - [x] gates: pre-commit clean on origin/main...HEAD; 3 findings fixed; 0 exceptions added
 - [x] migrations: passed, exit 0
+- [x] interaction: signup form, delete prompt; dropped the repeat email field, company size disabled for personal accounts
 - [x] simplify: before +142 -18, after +117 -21
 - [x] mutants: coverage 96% (app/client.py:40-41 missed, live API only); 11 killed, 3 survived -> 14 killed, 0 survived
 - [x] proof: proofs/2026-01-15_retry/index.md
@@ -123,6 +138,7 @@ qa-checklist (pyproject.toml)
 ## Done means
 
 - The hooks pass on `$BASE...HEAD`; each new exception has a reason.
+- Every changed interaction asks only what the case leaves open, asks it once, and disables the inputs other inputs make irrelevant.
 - Both shortstats are in the report.
 - Every surviving mutant is killed or named equivalent, every missed changed line is tested or named.
 - The proof folder exists and holds the checklist.

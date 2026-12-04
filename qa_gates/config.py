@@ -7,7 +7,7 @@ from pathlib import Path
 PYPROJECT, STANDALONE = "pyproject.toml", ".qa-gates.toml"
 HOUSE_RULES = {"QA401": True, "QA402": False, "QA403": True, "QA801": False}  # code: on by default
 LIMITS = {"max-comment-lines": 2, "max-docstring-sentences": 3}
-BUILTIN_STEPS = ("gates", "simplify", "mutants", "proof", "pr-text")
+BUILTIN_STEPS = ("gates", "interaction", "simplify", "mutants", "proof", "pr-text")
 TOP_KEYS = {"enable", "disable", *LIMITS, "checklist"}
 CHECKLIST_KEYS = {"skip", "step"}
 STEP_KEYS = {"name", "run", "instruction", "after", "required"}
