@@ -53,6 +53,8 @@ The step covers what the change adds or alters in how the product deals with a p
 
 Fix each in the change and commit. The tick line names the interactions checked and what was removed or disabled.
 
+Credit: Ankit Jain (Aviator) brought the redundancy idea to the surface in his AI Engineer talk "Fighting Slop", https://youtu.be/Hs6nyeN5-bw.
+
 ## 3. simplify
 
 Record `git diff --shortstat "$BASE"...HEAD`. The pass needs no particular harness: a built-in such as `/simplify` in Claude Code may do it. Otherwise read the whole diff as a reviewer and look for:
