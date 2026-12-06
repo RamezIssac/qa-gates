@@ -45,6 +45,10 @@ on:
         description: Shell command that runs the tests. Empty picks runtests.py, pytest when configured, else manage.py test.
         type: string
         default: ""
+      advisory:
+        description: Report hook findings and coverage under coverage-min in the job summary and PR comment without failing the run.
+        type: boolean
+        default: false
     secrets:
       QA_GATES_TOKEN:
         description: Optional token with read access to RamezIssac/qa-gates, for a caller that cannot read it anonymously.
@@ -101,16 +105,32 @@ jobs:
           QA_PRIVATE_NAMES: ${{ secrets.QA_PRIVATE_NAMES || vars.QA_PRIVATE_NAMES }}
           BASE_BRANCH: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
+          ADVISORY: ${{ inputs.advisory }}
         run: |
           if [ -n "$BASE_BRANCH" ]; then
-            from_ref="origin/$BASE_BRANCH"
+            scope=(--from-ref "origin/$BASE_BRANCH" --to-ref HEAD)
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
-            from_ref="$BEFORE"
+            scope=(--from-ref "$BEFORE" --to-ref HEAD)
           else
-            pre-commit run --all-files --show-diff-on-failure --color always
-            exit
+            scope=(--all-files)
           fi
-          pre-commit run --from-ref "$from_ref" --to-ref HEAD --show-diff-on-failure --color always
+          pre-commit run "${scope[@]}" --show-diff-on-failure --color always | tee "$RUNNER_TEMP/pre-commit.log"
+          status=${PIPESTATUS[0]}
+          # Exit 1 is hook findings; any other code is a pre-commit error and fails in advisory mode too.
+          if [ "$ADVISORY" = true ] && [ "$status" = 1 ]; then
+            {
+              echo "## qa-gates pre-commit (advisory)"
+              echo
+              echo "Advisory run: the hooks found issues on the change and the job does not fail on them."
+              echo
+              echo '```'
+              sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/pre-commit.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=qa-gates advisory::pre-commit found issues on the change, see the job summary."
+            exit 0
+          fi
+          exit "$status"
 
   report:
     if: github.event_name == 'pull_request' && (inputs.coverage || inputs.mutation || inputs.public)
@@ -165,6 +185,7 @@ jobs:
           PUBLIC: ${{ inputs.public }}
           SRC: ${{ inputs.src }}
           TEST_COMMAND: ${{ inputs.test-command }}
+          ADVISORY: ${{ inputs.advisory }}
         run: |
           args=(--base "origin/$BASE_BRANCH" --output "$RUNNER_TEMP/comment.md" --test-command "$TEST_COMMAND" --mutation-minutes "$MUTATION_MINUTES")
           [ "$COVERAGE" = true ] || args+=(--no-coverage)
@@ -175,7 +196,13 @@ jobs:
           for root in "${roots[@]}"; do args+=(--src "$root"); done
           set +e
           "$RUNNER_TEMP/qa-gates/bin/qa-gates" report "${args[@]}"
-          echo "status=$?" >> "$GITHUB_OUTPUT"
+          status=$?
+          # A report crash also exits 1; a missing comment file marks it as an error (2).
+          [ -f "$RUNNER_TEMP/comment.md" ] || status=2
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$ADVISORY" = true ] && [ "$status" != 2 ]; then
+            printf '\nAdvisory run: coverage under `coverage-min` is reported and does not fail the job.\n' >> "$RUNNER_TEMP/comment.md"
+          fi
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 
       # One comment per PR, updated in place; fork PRs get a read-only token and keep the job summary only.
@@ -199,7 +226,7 @@ jobs:
           fi
 
       - name: Changed-line coverage at or above coverage-min
-        if: steps.report.outputs.status != '0'
+        if: steps.report.outputs.status != '0' && !(inputs.advisory && steps.report.outputs.status == '1' && inputs.coverage-min != '')
         run: |
           echo "qa-gates report exited with ${{ steps.report.outputs.status }} (1: changed-line coverage under coverage-min), see the job summary."
           exit 1
