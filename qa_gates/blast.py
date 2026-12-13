@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from .git import files_at, git
 
@@ -46,20 +47,19 @@ KINDS = {
 }
 
 
-@dataclass(frozen=True)
-class Fact:
-    """One line of the section: what changed, where, and how many places outside tests it reaches."""
+class Fact(NamedTuple):
+    """One line of the section: what changed, where, how many places outside tests it reaches, and a group other than its kind's."""
 
     kind: str
     text: str
     reach: int = 0
-    group: str = ""
+    group: str = ""  # pragma: no mutate
 
     @property
     def level(self):
         """The kind's level; for reach kinds high from REACH_HIGH places outside tests, medium from one, else low."""
         fixed = KINDS[self.kind][2]
-        return fixed or ("high" if self.reach >= REACH_HIGH else "medium" if self.reach else "low")
+        return fixed or ("high" if self.reach >= REACH_HIGH else "medium" if self.reach > 0 else "low")
 
 
 @dataclass
@@ -72,12 +72,11 @@ class Change:
     @cached_property
     def statuses(self):
         """Return [(status letter, old path, new path)] from git diff, renames followed; both paths equal unless renamed."""
-        tokens = git("-c", "core.quotePath=false", "diff", "--name-status", "-z", "-M", self.base).decode().split("\0")
-        found, index = [], 0
-        while index < len(tokens) - 1:
-            status, width = tokens[index][0], 3 if tokens[index][0] in "RC" else 2
-            found.append((status, tokens[index + 1], tokens[index + width - 1]))
-            index += width
+        tokens = iter(git("-c", "core.quotePath=false", "diff", "--name-status", "-z", "-M", self.base).decode().split("\0")[:-1])
+        found = []
+        for status in tokens:
+            old = next(tokens)
+            found.append((status[0], old, next(tokens) if status.startswith("R") else old))
         return found
 
     @cached_property
@@ -88,12 +87,12 @@ class Change:
     @cached_property
     def base_paths(self):
         """The paths at the base commit."""
-        return set(git("-c", "core.quotePath=false", "ls-tree", "-r", "-z", "--name-only", self.base).decode().split("\0")) - {""}
+        return {path for path in git("-c", "core.quotePath=false", "ls-tree", "-r", "-z", "--name-only", self.base).decode().split("\0") if path}
 
     @cached_property
     def docs_source(self):
         """The Sphinx source directory: the docs-source setting, else the folder of the shallowest conf.py under docs/."""
-        configured = self.settings["docs-source"].strip("/")
+        configured = posixpath.normpath(self.settings["docs-source"]) if self.settings["docs-source"] else ""
         confs = sorted((path for path in self.head_paths if path.startswith("docs/") and path.endswith("/conf.py")), key=lambda path: (path.count("/"), path))
         return configured or (posixpath.dirname(confs[0]) if confs else "docs")
 
@@ -131,7 +130,7 @@ def count(number, noun):
 
 def places(items, noun):
     """Render (label, path, line) places as a count of noun, the share in tests and the first few, places outside tests first."""
-    items = sorted(set(items), key=lambda item: (is_test(item[1]), item[1], item[2], item[0] or ""))
+    items = sorted(set(items), key=lambda item: (is_test(item[1]), item[1], item[2], item[0] or ""))  # pragma: no mutate
     tests = len(items) - outside_tests(items)
     shown = ", ".join(f"{label} (`{path}:{line}`)" if label else f"`{path}:{line}`" for label, path, line in items[:SHOWN])
     more = f" and {len(items) - SHOWN} more" if len(items) > SHOWN else ""

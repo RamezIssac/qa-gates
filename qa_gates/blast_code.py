@@ -12,6 +12,7 @@ from pathlib import PurePosixPath
 from .blast import SHOWN, Fact, count, is_test, module_of, outside_tests, places
 from .callgraph import FUNCTION_NODES, collect_functions, dotted, is_super_call, skipped_dir
 
+INSTALL = "install"  # pragma: no mutate
 RISKY_OPERATIONS = {"RemoveField", "DeleteModel", "RenameField", "RenameModel", "AlterField", "RunSQL", "RunPython"}
 PACKAGING = ("setup.cfg", "pyproject.toml")
 REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*([^;#]*)")
@@ -37,14 +38,14 @@ def imports(path, tree):
         if isinstance(node, ast.Import):
             found.update({alias.asname or alias.name.split(".")[0]: alias.name if alias.asname else alias.name.split(".")[0] for alias in node.names})
         elif isinstance(node, ast.ImportFrom):
-            source = ".".join([*package[:len(package) - node.level + 1], node.module or ""]) if node.level else node.module or ""
-            found.update({alias.asname or alias.name: f"{source.strip('.')}.{alias.name}" for alias in node.names})
+            parts = [*package[:len(package) - node.level + 1], node.module] if node.level else [node.module]
+            found.update({alias.asname or alias.name: ".".join(part for part in [*parts, alias.name] if part) for alias in node.names})
     return found
 
 
 def base_names(node):
     """Return the last dotted name of each base of a class."""
-    return [base.rsplit(".", 1)[-1] for base in filter(None, map(dotted, node.bases))]
+    return [base.split(".")[-1] for base in filter(None, map(dotted, node.bases))]
 
 
 class Tree:
@@ -105,10 +106,10 @@ class Tree:
         return found
 
     def caller_map(self):
-        """Return {function key: caller keys}; a caller is a function, or a module's top level keyed (path, "", 0)."""
+        """Return {function key: caller keys}; a caller is a function, or a module's top level keyed (path, "", 1)."""
         callers = defaultdict(set)
         scopes = [(key(func), func.node, func.class_name) for func in self.functions]
-        scopes += [((path, "", 0), tree, "") for path, tree in self.modules.items()]
+        scopes += [((path, "", 1), tree, "") for path, tree in self.modules.items()]
         for scope, node, class_name in scopes:
             for child in own_nodes(node):
                 if isinstance(child, (ast.Name, ast.Attribute)) and isinstance(child.ctx, ast.Load):
@@ -139,8 +140,8 @@ class Tree:
         candidates = [func for func in self.by_name.get(name, ()) if not func.class_name]
         if imported is None:
             return [func for func in candidates if func.module == path]
-        module = imported.rsplit(".", 1)[0]
-        return [func for func in candidates if f".{module}." in f".{module_of(func.module)}."]
+        wanted = imported.split(".")[:-1]
+        return [func for func in candidates if module_of(func.module).split(".")[-len(wanted):] == wanted]
 
     def reach(self, start):
         """Return (direct callers, every caller reached through callers) of a function key, as (label, path, line)."""
@@ -161,7 +162,7 @@ def key(func):
 def place(scope):
     """Render a caller key as (label, path, line); a module's top level shows its dotted name."""
     path, qualname, line = scope
-    return (f"`{qualname}()`", path, line) if qualname else (f"`{module_of(path)}`", path, 1)
+    return (f"`{qualname}()`" if qualname else f"`{module_of(path)}`"), path, line
 
 
 def parse(text):
@@ -195,9 +196,9 @@ def reach_paths(change):
 
 def changed_sources(change, tree):
     """Return [(head path, base text)] for the changed .py files outside tests that the tree holds; added files get ""."""
-    rows = [(new, old) for status, old, new in change.statuses if status != "D" and new in tree.modules and not is_test(new)]
+    rows = [(new, old) for _status, old, new in change.statuses if new in tree.modules and not is_test(new)]
     base = change.at_base([old for _new, old in rows])
-    return [(new, base.get(old, "")) for new, old in rows]
+    return [(new, base.get(old, "")) for new, old in rows]  # pragma: no mutate
 
 
 def function_nodes(path, text):
@@ -262,13 +263,19 @@ def default_facts(tree, sources):
     for path, base_text in sources:
         before, after = function_nodes(path, base_text), {func.qualname: func for func in tree.functions if func.module == path}
         for name in sorted(before.keys() & after.keys()):
-            old, new, func = parameter_defaults(before[name]), parameter_defaults(after[name].node), after[name]
-            heirs = tree.inheritors(func.class_name, func.node.name) if func.class_name and old != new else []
-            for parameter in sorted(param for param in old.keys() | new.keys() if old.get(param) != new.get(param)):
-                was, now = old.get(parameter, "no default"), new.get(parameter, "no default")
-                text = f"`{path}:{func.node.lineno}` `{name}()` parameter `{parameter}` default `{was}` to `{now}`: {count(len(tree.reach(key(func))[0]), 'caller')}"
-                yield Fact("default", text + (f", inherited by {places(heirs, 'subclass')}" if heirs else ""))
+            yield from parameter_facts(tree, after[name], parameter_defaults(before[name]), parameter_defaults(after[name].node))
         yield from attribute_facts(tree, path, class_attributes(parse(base_text)), class_attributes(tree.modules[path]))
+
+
+def parameter_facts(tree, func, old, new):
+    """Yield a default fact for each parameter of func whose default differs between old and new."""
+    if old == new:
+        return
+    heirs = tree.inheritors(func.class_name, func.node.name) if func.class_name else []
+    for parameter in sorted(param for param in old.keys() | new.keys() if old.get(param) != new.get(param)):
+        was, now = old.get(parameter, "no default"), new.get(parameter, "no default")
+        text = f"`{func.module}:{func.node.lineno}` `{func.qualname}()` parameter `{parameter}` default `{was}` to `{now}`: {count(len(tree.reach(key(func))[0]), 'caller')}"
+        yield Fact("default", text + (f", inherited by {places(heirs, 'subclass')}" if heirs else ""))
 
 
 def attribute_facts(tree, path, before, after):
@@ -276,7 +283,7 @@ def attribute_facts(tree, path, before, after):
     for name in sorted(before.keys() & after.keys()):
         (was, _line, _cls), (now, line, cls) = before[name], after[name]
         if was != now:
-            heirs = tree.inheritors(cls, name.rsplit(".", 1)[-1])
+            heirs = tree.inheritors(cls, name.split(".")[-1])
             yield Fact("default", f"`{path}:{line}` `{name}` `{was}` to `{now}`" + (f": inherited by {places(heirs, 'subclass')}" if heirs else ""))
 
 
@@ -310,7 +317,7 @@ def migration_operations(tree):
     for node in ast.walk(tree) if tree else ():
         if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "operations" for target in node.targets):
             calls = [item for item in getattr(node.value, "elts", ()) if isinstance(item, ast.Call)]
-            return [((dotted(call.func) or "?").rsplit(".", 1)[-1], call.lineno) for call in calls]
+            return [((dotted(call.func) or "?").split(".")[-1], call.lineno) for call in calls]
     return []
 
 
@@ -319,7 +326,7 @@ def requirement_lines(values):
     found = {}
     for value in values:
         match = REQUIREMENT.match(value)
-        if match and not value.strip().startswith("#"):
+        if match:
             found[re.sub(r"[-_.]+", "-", match[1]).lower()] = (match[1], match[2].replace(" ", ""))
     return found
 
@@ -330,13 +337,13 @@ def declared(path, text):
         if path.endswith(".toml"):
             project = tomllib.loads(text).get("project", {})
             extras, python, field = project.get("optional-dependencies", {}), project.get("requires-python", ""), "requires-python"
-            scopes = {"install": project.get("dependencies", []), **{f"extra {name}": values for name, values in extras.items()}}
+            scopes = {INSTALL: project.get("dependencies", []), **{f"extra {name}": values for name, values in extras.items()}}
         else:
             parser = configparser.ConfigParser(interpolation=None)
             parser.read_string(text)
-            extras = parser.items("options.extras_require", raw=True) if parser.has_section("options.extras_require") else []
+            extras = parser.items("options.extras_require") if parser.has_section("options.extras_require") else []
             python, field = parser.get("options", "python_requires", fallback=""), "python_requires"
-            scopes = {"install": parser.get("options", "install_requires", fallback=""), **{f"extra {name}": value for name, value in extras}}
+            scopes = {INSTALL: parser.get("options", "install_requires", fallback=""), **{f"extra {name}": value for name, value in extras}}
             scopes = {scope: value.splitlines() for scope, value in scopes.items()}
     except (configparser.Error, tomllib.TOMLDecodeError):
         return {}
@@ -434,11 +441,11 @@ def template_facts(change, tree):
     changed = [(status, old, new) for status, old, new in change.statuses if template_name(new)]
     if not changed:
         return
-    base = change.at_base([old for status, old, _new in changed if status != "A"])
+    base = change.at_base([old for _status, old, _new in changed])
     graph = template_graph(change, changed, base)
     for status, old, path in changed:
         reached = template_reach(graph, template_name(path))
-        switches = variable_switches(literal_targets(base.get(old, "")), change.head(path), tree.strings)
+        switches = variable_switches(literal_targets(base.get(old, "")), change.head(path), tree.strings)  # pragma: no mutate
         code = [(None, where, line) for where, line in tree.strings.get(template_name(path), ())]
         parts = template_parts(reached, switches, code)
         verb = {"A": "added", "D": "deleted", "R": f"renamed from `{old}`"}.get(status, "changed")

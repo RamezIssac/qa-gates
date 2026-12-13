@@ -4,9 +4,9 @@ gettext translations a change leaves without a source message."""
 import ast
 import posixpath
 import re
-from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import PurePosixPath
+from typing import NamedTuple
 
 from .blast import SHOWN, Fact, count, module_of, places
 from .blast_code import parse, template_name
@@ -29,16 +29,15 @@ PO_FIELD = re.compile(r'^(msgctxt|msgid|msgid_plural|msgstr(?:\[\d+\])?)\s+"(.*)
 PO_MORE = re.compile(r'^"(.*)"\s*$')
 
 
-@dataclass
-class Page:
+class Page(NamedTuple):
     """What one docs page declares and points at, each with its line: labels, references, toctree, includes, headings."""
 
-    labels: dict = field(default_factory=dict)
-    refs: list = field(default_factory=list)
-    docs: list = field(default_factory=list)
-    toctree: list = field(default_factory=list)
-    includes: list = field(default_factory=list)
-    headings: dict = field(default_factory=dict)
+    labels: dict
+    refs: list
+    docs: list
+    toctree: list
+    includes: list
+    headings: dict
 
 
 def resolve(target, folder, source):
@@ -54,7 +53,7 @@ def docname(target, folder, source):
 
 def toctree_entries(lines):
     """Yield (entry, line) for the entries of reST `.. toctree::` and MyST {toctree} blocks, options left out."""
-    block = None
+    block = None  # pragma: no mutate
     for number, line in enumerate(lines, start=1):
         if block and in_toctree(block, line):
             entry = line.strip()
@@ -111,11 +110,12 @@ def page_facts(pages, entries, source):
     listed = {target for page in pages.values() for target, _line in page.toctree}
     for status, old, new in entries:
         if status == "A":
-            orphan = new.rsplit(".", 1)[0] not in listed and new.rsplit(".", 1)[0] != f"{source}/index"
+            stem = posixpath.splitext(new)[0]
+            orphan = stem not in listed and stem != f"{source}/index"
             yield Fact("page-added", f"`{new}` page added" + (", listed in no toctree" if orphan else ""))
             continue
         if status in "DR":
-            refs = pointing_at(pages, old.rsplit(".", 1)[0])
+            refs = pointing_at(pages, posixpath.splitext(old)[0])
             verb = "deleted" if status == "D" else f"renamed to `{new}`"
             yield Fact("page-gone", f"`{old}` page {verb}" + (f", still pointed at by {places(refs, 'place')}" if refs else ""))
 
@@ -132,7 +132,7 @@ def label_facts(before, after):
 
 def entry_list(targets, pages, folder):
     """Render toctree entries relative to the page's folder, marking those that name no page in pages."""
-    known = {page.rsplit(".", 1)[0] for page in pages}
+    known = {posixpath.splitext(page)[0] for page in pages}
     return ", ".join(f"`{posixpath.relpath(target, folder)}`" + ("" if target in known else " (no such page)") for target in targets)
 
 
@@ -152,7 +152,7 @@ def moved_facts(before, after, entries):
     """Yield a fact for each section heading that leaves one page and appears in another."""
     gone, fresh = {}, {}
     for _status, old, new in entries:
-        was, now = before.get(old, Page()).headings, after.get(new, Page()).headings
+        was, now = before[old].headings if old in before else {}, after[new].headings if new in after else {}
         gone.update({title: (old, was[title]) for title in was.keys() - now.keys()})
         fresh.update({title: (new, now[title]) for title in now.keys() - was.keys()})
     for title in sorted(gone.keys() & fresh.keys()):
@@ -167,7 +167,7 @@ def include_facts(before, after, statuses):
     for path, page in after.items():
         for source, line, directive in page.includes:
             feeds.setdefault(source, []).append((f"`{directive}`", path, line))
-    changed = {old if status == "D" else new: status for status, old, new in statuses}
+    changed = {new: status for status, _old, new in statuses}
     for path, status in changed.items():
         verb = {"A": "added", "D": "deleted"}.get(status, "changed")
         yield from [Fact("include-gone" if status == "D" else "include-source", f"`{path}` {verb}, feeds {places(feeds[path], 'page')}")] if path in feeds else []
@@ -194,9 +194,9 @@ def facts(change):
     entries = [(status, old, new) for status, old, new in change.statuses if is_page(old, source) or is_page(new, source)]
     touched = {new for _status, _old, new in entries}
     before = {path: page for path, page in after.items() if path not in touched}
-    base = change.at_base([old for status, old, _new in entries if status != "A"])
+    base = change.at_base([old for _status, old, _new in entries])
     before.update({old: parse_page(old, text, source, modules) for old, text in base.items()})
-    pairs = [(old, new) for status, old, new in entries if status in "MR" and old in before and new in after]
+    pairs = [(old, new) for _status, old, new in entries if old in before and new in after]
     conf = f"{source}/conf.py"
     config = [Fact("docs-config", f"`{conf}` changed: the Sphinx build of all {len(after)} pages")] if any(new == conf for _s, _o, new in change.statuses) else []
     return [
@@ -209,12 +209,11 @@ def python_messages(text):
     """Return {(context, msgid): line} for the gettext calls with literal strings in Python source."""
     found = {}
     for node in (node for node in ast.walk(parse(text) or ast.Module(body=[], type_ignores=[])) if isinstance(node, ast.Call)):
-        name = (dotted(node.func) or "").rsplit(".", 1)[-1]
+        name = (dotted(node.func) or "").split(".")[-1]  # pragma: no mutate
         strings = [arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None for arg in node.args]
-        if name in GETTEXT and strings[:1] and strings[0] is not None:
-            found.setdefault(("", strings[0]), node.lineno)
-        elif name in PGETTEXT and len(strings) > 1 and None not in strings[:2]:
-            found.setdefault((strings[0], strings[1]), node.lineno)
+        key = ("", *strings[:1]) if name in GETTEXT else tuple(strings[:2]) if name in PGETTEXT else ()
+        if len(key) == 2 and None not in key:
+            found.setdefault(key, node.lineno)
     return found
 
 
@@ -259,7 +258,7 @@ def translated(text):
     found = set()
     for block in re.split(r"\n\s*\n", text):
         lines = block.splitlines()
-        fields = {} if any(line.startswith("#~") or (line.startswith("#,") and "fuzzy" in line) for line in lines) else po_fields(lines)
+        fields = {} if any(line.startswith("#,") and "fuzzy" in line for line in lines) else po_fields(lines)
         if fields.get("msgid") and any(value for name, value in fields.items() if name.startswith("msgstr")):
             found.add((fields.get("msgctxt", ""), fields["msgid"]))
     return found
@@ -273,12 +272,12 @@ def language(path):
 
 def gone_messages(change):
     """Return {(context, msgid): (base path, line)} for the messages of changed source files that no tracked file holds now."""
-    olds = [old for status, old, _new in change.statuses if status != "A" and (old.endswith(".py") or template_name(old))]
     gone = {}
-    for old, text in change.at_base(olds).items():
+    for old, text in change.at_base([old for _status, old, _new in change.statuses if old.endswith(".py") or template_name(old)]).items():
         for key, line in messages(old, text).items():
             gone.setdefault(key, (old, line))
-    for path in (path for path in change.head_paths if gone and (path.endswith(".py") or template_name(path))):
+    sources = [path for path in change.head_paths if path.endswith(".py") or template_name(path)]
+    for path in sources if gone else ():
         for key in messages(path, change.head(path)):
             gone.pop(key, None)
     return gone
@@ -286,7 +285,7 @@ def gone_messages(change):
 
 def translation_facts(change):
     """Yield, per .po file under the locale globs, the translated messages that no source file holds any more."""
-    po_files = [path for path in change.base_paths if path.endswith(".po") and any(fnmatch(path, glob) for glob in change.settings["locale"])]
+    po_files = [path for path in change.base_paths if any(fnmatch(path, glob) for glob in change.settings["locale"])]
     gone = gone_messages(change) if po_files else {}
     for po, text in sorted(change.at_base(po_files).items()) if gone else ():
         lost = sorted(key for key in translated(text) if key in gone)

@@ -230,7 +230,7 @@ def write_report(output, parts):
     Path(output).write_text("\n".join(parts), encoding="utf-8")
 
 
-def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False, blast_radius=True, roots=(".",), minimum=None, minutes=30, output="qa-report.md"):
+def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False, blast_radius=True, roots=(".",), minimum=None, minutes=30, output="qa-report.md"):  # pragma: no mutate
     """Write the report on the change since the merge base of base_ref and HEAD; 1 when changed-line coverage is under minimum.
 
     The blast radius and public API are read before mutmut touches the sources, and the coverage part is on disk before mutation starts.

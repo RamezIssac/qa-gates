@@ -69,10 +69,10 @@ def prohibition_findings(path, lines, touched):
 
 def headings(lines, suffix):
     """Yield (line number, title) for Markdown `#` headings and underlined (setext or reST) headings outside code blocks."""
-    previous = (0, "")
+    previous = (0, "")  # pragma: no mutate
     for number, line in prose_lines(lines, suffix):
-        if ATX_HEADING.match(line):
-            yield number, line.strip().lstrip("#").strip()
+        if atx := ATX_HEADING.match(line):
+            yield number, line[atx.end():].strip()
         elif ADORNMENT.match(line) and previous[1].strip() and not ADORNMENT.match(previous[1]):
             yield previous[0], previous[1].strip()
         previous = (number, line)

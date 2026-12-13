@@ -1,5 +1,6 @@
 """Blast radius: every fact kind on one fixture repository, the rating rule, and the parsers behind the docs facts."""
 
+import re
 from pathlib import Path
 
 from qa_gates import blast, blast_code, blast_docs, config
@@ -29,6 +30,8 @@ BASE = {
     "pkg/templates/app/base.html": "<html>{% block body %}{% endblock %}</html>\n",
     "pkg/templates/app/page.html": '{% extends "app/base.html" %}\n{% block body %}{% include "app/row.html" %}{% endblock %}\n',
     "pkg/templates/app/row.html": "<tr></tr>\n",
+    "pkg/templates/app/list.html": '{% extends "app/base.html" %}\n',
+    "pkg/templates/app/detail.html": '{% extends "app/list.html" %}\n',
     "pkg/docs/templates/guide/base.html": "<main>{% block content %}{% endblock %}</main>\n",
     "pkg/docs/templates/guide/index.html": '{% extends "guide/base.html" %}\n',
     "pkg/locale/ar/LC_MESSAGES/django.po": (
@@ -64,6 +67,8 @@ HEAD = {
         "    operations = [\n        migrations.RemoveField('item', 'old'),\n        migrations.AddField('item', 'new', None),\n    ]\n"
     ),
     "pkg/templates/app/base.html": "<html><body>{% block body %}{% endblock %}</body></html>\n",
+    "pkg/templates/app/page.html": BASE["pkg/templates/app/page.html"] + "<footer></footer>\n",
+    "pkg/docs/templates/guide/base.html": "<main id='guide'>{% block content %}{% endblock %}</main>\n",
     "pkg/docs/templates/guide/index.html": "{% extends guide_base %}\n",
     "setup.cfg": (
         "[metadata]\nname = pkg\ndescription = A Django package\n\n[options]\npython_requires = >=3.11\ninstall_requires =\n"
@@ -92,55 +97,91 @@ def change_facts(repo):
     return blast_code.facts(change, names), blast_docs.facts(change)
 
 
-def test_code_facts_name_the_change_and_what_it_reaches(repo):
+CODE = [
+    "medium `pkg/core.py:4` `helper()` changed: called by 2 functions: `Base.run()` (`pkg/core.py:15`), `page()` (`pkg/views.py:4`); 7 with callers of callers",
+    "medium `pkg/core.py:15` `Base.run()` changed: inherited by 3 subclasses (1 in tests): `Child` (`pkg/core.py:22`), `Own` (`pkg/core.py:27`), `Mine` (`tests/test_core.py:4`); called by 2 functions (1 in tests): `make()` (`pkg/core.py:38`), `test_run()` (`tests/test_core.py:8`)",
+    "medium `pkg/core.py:18` `Base.extra()` added: inherited by 2 subclasses (1 in tests): `Child` (`pkg/core.py:22`), `Mine` (`tests/test_core.py:4`); called by 1 function: `Child.go()` (`pkg/core.py:23`)",
+    "high `pkg/core.py:15` `Base.run()` parameter `size` default `1` to `2`: 2 callers, inherited by 3 subclasses (1 in tests): `Child` (`pkg/core.py:22`), `Own` (`pkg/core.py:27`), `Mine` (`tests/test_core.py:4`)",
+    "high `pkg/core.py:13` `Base.limit` `5` to `10`: inherited by 2 subclasses (1 in tests): `Child` (`pkg/core.py:22`), `Mine` (`tests/test_core.py:4`)",
+    "low 1 public name added: `pkg.core.Base.extra`",
+    "high `pkg/migrations/0001_initial.py` existing migration edited",
+    "high `pkg/migrations/0002_drop.py:6` new migration: 1 RemoveField, 1 AddField",
+    "high `setup.cfg:13` extra `old` removed: `flask`",
+    "medium `setup.cfg:15` extra `theme` added: `jazzy>=1.0`",
+    "high `setup.cfg:8` `django` floor raised: `>=3.2` to `>=4.2`",
+    "high `setup.cfg:10` `requests` removed",
+    "medium `setup.cfg:10` `rich` added",
+    "high `setup.cfg:6` `python_requires` floor raised: `>=3.10` to `>=3.11`",
+    "medium `pkg/docs/templates/guide/base.html` changed: extended or included by 1 template: `guide/index.html` before this change (`pkg/docs/templates/guide/index.html:1`); named in 1 place: `pkg/views.py:12`",
+    "medium `pkg/docs/templates/guide/index.html` changed: now extends or includes the variable `guide_base` (named in 1 place: `pkg/views.py:12`), was `guide/base.html`",
+    "medium `pkg/templates/app/base.html` changed: extended or included by 3 templates: `app/detail.html` (`pkg/templates/app/detail.html:1`), `app/list.html` (`pkg/templates/app/list.html:1`), `app/page.html` (`pkg/templates/app/page.html:1`)",
+    "medium `pkg/templates/app/page.html` changed: named in 1 place: `pkg/views.py:12`",
+]
+
+DOCS = [
+    "high `docs/source/old.rst` page deleted, still pointed at by 1 place: `docs/source/intro.rst:4`",
+    "low `docs/source/theming.rst` page added",
+    "high `docs/source/intro.rst:1` label `intro` removed, still referenced by 1 place: `docs/source/settings.rst:4`",
+    "medium `docs/source/index.rst:9` toctree removed `old`, added `theming`",
+    'medium `docs/source/settings.rst:4` section "Theme settings" moved to `docs/source/theming.rst:4`',
+    "medium `pkg/views.py` changed, feeds 1 page: `literalinclude` (`docs/source/intro.rst:6`)",
+    "medium `docs/source/conf.py` changed: the Sphinx build of all 4 pages",
+    'high `pkg/locale/ar/LC_MESSAGES/django.po` ar: 1 translated message gone from the source: "Hello" (`pkg/core.py:9`)',
+]
+
+
+def test_code_and_docs_facts_name_the_change_and_what_it_reaches(repo):
+    code, docs = change_facts(repo)
+    assert [f"{fact.level} {fact.text}" for fact in code] == CODE
+    assert [f"{fact.level} {fact.text}" for fact in docs] == DOCS
+
+
+def test_docs_templates_go_under_docs(repo):
     code, _docs = change_facts(repo)
-    text = "\n".join(f"{fact.level} {fact.text}" for fact in code)
-    assert "medium `pkg/core.py:4` `helper()` changed: called by 2 functions: `Base.run()` (`pkg/core.py:15`), `page()` (`pkg/views.py:4`)" in text
-    assert "; 7 with callers of callers" in text
-    assert "`Base.extra()` added: inherited by 2 subclasses (1 in tests): `Child` (`pkg/core.py:22`), `Mine` (`tests/test_core.py:4`); called by 1 function: `Child.go()` (`pkg/core.py:23`)" in text
-    assert "`Base.run()` changed: inherited by 3 subclasses (1 in tests): `Child` (`pkg/core.py:22`), `Own` (`pkg/core.py:27`), `Mine` (`tests/test_core.py:4`); called by 2 functions (1 in tests): `make()` (`pkg/core.py:38`), `test_run()` (`tests/test_core.py:8`)" in text
-    assert "high `pkg/core.py:15` `Base.run()` parameter `size` default `1` to `2`: 2 callers, inherited by 3 subclasses (1 in tests)" in text
-    assert "high `pkg/core.py:13` `Base.limit` `5` to `10`: inherited by 2 subclasses (1 in tests): `Child`" in text
-    assert "`Own`" not in text.split("Base.limit")[1].split("\n")[0] and "BaseView" not in text
-    assert "low 1 public name added: `pkg.core.Base.extra`" in text
-    assert "high `pkg/migrations/0002_drop.py:6` new migration: 1 RemoveField, 1 AddField" in text
-    assert "high `pkg/migrations/0001_initial.py` existing migration edited" in text
-    assert "high `setup.cfg:8` `django` floor raised: `>=3.2` to `>=4.2`" in text
-    assert "high `setup.cfg:6` `python_requires` floor raised: `>=3.10` to `>=3.11`" in text
-    assert "high `setup.cfg:10` `requests` removed" in text and "high `setup.cfg:13` extra `old` removed: `flask`" in text
-    assert "medium `setup.cfg:15` extra `theme` added: `jazzy>=1.0`" in text and "medium `setup.cfg:10` `rich` added" in text
-    assert "medium `pkg/templates/app/base.html` changed: extended or included by 1 template: `app/page.html` (`pkg/templates/app/page.html:1`)" in text
+    groups = {fact.text.split("`")[1]: fact.group for fact in code if fact.kind == "template"}
+    assert groups == {
+        "pkg/docs/templates/guide/base.html": "Docs", "pkg/docs/templates/guide/index.html": "Docs",
+        "pkg/templates/app/base.html": "Code", "pkg/templates/app/page.html": "Code",
+    }
 
 
-def test_docs_facts_cover_pages_labels_toctrees_sections_includes_templates_and_translations(repo):
-    _code, docs = change_facts(repo)
-    text = "\n".join(f"{fact.level} {fact.text}" for fact in docs)
-    assert "high `docs/source/old.rst` page deleted, still pointed at by 1 place: `docs/source/intro.rst:4`" in text
-    assert "high `docs/source/intro.rst:1` label `intro` removed, still referenced by 1 place: `docs/source/settings.rst:4`" in text
-    assert "medium `docs/source/index.rst:9` toctree removed `old`, added `theming`" in text
-    assert 'medium `docs/source/settings.rst:4` section "Theme settings" moved to `docs/source/theming.rst:4`' in text
-    assert "medium `pkg/views.py` changed, feeds 1 page: `literalinclude` (`docs/source/intro.rst:6`)" in text
-    assert "medium `docs/source/conf.py` changed: the Sphinx build of all 4 pages" in text
-    assert "low `docs/source/theming.rst` page added" in text and "listed in no toctree" not in text
-    assert '`pkg/locale/ar/LC_MESSAGES/django.po` ar: 1 translated message gone from the source: "Hello" (`pkg/core.py:9`)' in text
-    assert "Draft" not in text
-
-
-def test_docs_templates_go_under_docs_and_name_the_variable_they_extend(repo):
-    code, _docs = change_facts(repo)
-    guide = next(fact for fact in code if "guide/index.html" in fact.text)
-    assert guide.group == "Docs" and guide.level == "medium"
-    assert "\n**Docs**\n\n- **medium** `pkg/docs/templates/guide/index.html` changed" in "\n".join(blast.render(code)) and next(fact for fact in code if "app/base.html" in fact.text).group == "Code"
-    assert "now extends or includes the variable `guide_base` (named in 1 place: `pkg/views.py:12`), was `guide/base.html`" in guide.text
+LEVEL_GROUPS = {
+    10: (
+        "high", "default value changed (1), public name removed (1), migration that edits history or alters data (1), dependency floor raised (1), "
+        "requirement or extra removed (1), deleted template still referenced (1), changed code with callers or subclasses (1), changed template (1), "
+        "docs page deleted or renamed (1), label removed while pages refer to it (1), deleted file a page still includes (1), translated message gone from the source (1)",
+        ["default", "api-removed", "migration-risky", "floor-raised", "requirement-removed", "template-gone", "reach", "template"],
+        ["page-gone", "label-dangling", "include-gone", "translation-lost"],
+    ),
+    1: (
+        "medium", "changed code with callers or subclasses (1), changed template (1), public name re-signed (1), new migration (1), "
+        "requirement or extra added or re-bounded (1), label removed (1), toctree entry removed (1), section moved to another page (1), "
+        "changed file a page includes (1), Sphinx configuration changed (1)",
+        ["reach", "template", "api-changed", "migration-new", "requirement-changed"],
+        ["label-removed", "toctree-removed", "section-moved", "include-source", "docs-config"],
+    ),
+    0: (
+        "low", "changed code with callers or subclasses (1), changed template (1), public name added (1), docs page added (1), toctree entry added (1), "
+        "new include of an unchanged file (1)",
+        ["reach", "template", "api-added"],
+        ["page-added", "toctree-added", "include-added"],
+    ),
+}
 
 
 def test_rating_takes_the_highest_level_and_names_its_grounds():
-    facts = [Fact("reach", "`a.py:1` a", reach=2), Fact("page-added", "`b.rst` added"), Fact("floor-raised", "`setup.cfg:3` django")]
-    lines = blast.render(facts)
+    for reach, (level, grounds, code, docs) in LEVEL_GROUPS.items():
+        lines = blast.render([Fact(kind, kind, reach=reach) for kind in [*code, *docs]])
+        assert lines[:6] == [
+            "### Blast radius", "", f"**{level.capitalize()}**, set by the facts rated {level} below: {grounds}.", "",
+            "Advisory: [the rule](https://github.com/RamezIssac/qa-gates/blob/main/docs/configuration.md#blast-radius) rates each fact and the section takes the highest.", "",
+        ]
+        assert lines[6:] == ["**Code**", "", *(f"- **{level}** {kind}" for kind in code), "", "**Docs**", "", *(f"- **{level}** {kind}" for kind in docs)]
+    lines = blast.render([Fact("page-added", "`b.rst` added"), Fact("floor-raised", "`setup.cfg:3` django"), Fact("template", "t", group="Docs")])
     assert lines[2] == "**High**, set by the facts rated high below: dependency floor raised (1)."
-    assert lines[6:9] == ["**Code**", "", "- **high** `setup.cfg:3` django"] and lines[-1] == "- **low** `b.rst` added"
-    assert [Fact("reach", "", reach=count).level for count in (0, 1, 9, 10)] == ["low", "medium", "medium", "high"]
-    assert blast.render([])[-1] == "**Low.** The change reaches nothing else in the repository."
+    assert lines[6:] == ["**Code**", "", "- **high** `setup.cfg:3` django", "", "**Docs**", "", "- **low** t", "- **low** `b.rst` added"]
+    assert [Fact("reach", "", reach=count).level for count in (0, 1, 9, 10)] == ["low", "medium", "medium", "high"] and Fact("reach", "").level == "low"
+    assert blast.render([]) == ["### Blast radius", "", "**Low.** The change reaches nothing else in the repository."]
 
 
 def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo):
@@ -151,11 +192,13 @@ def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo):
     repo.write("setup.cfg", HEAD["setup.cfg"])
     repo.commit()
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
-    text = Path(repo.root, "r.md").read_text(encoding="utf-8")
-    assert code == 0 and text.splitlines()[5] == "### Blast radius" and "`django` floor raised" in text
+    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
+    assert code == 0 and lines[1:3] == ["## qa-gates report", ""] and re.fullmatch(r"Base `[0-9a-f]{12}`, tests: `.+`\.", lines[3])
+    assert lines[4:7] == ["", "### Blast radius", ""] and lines[-2:] == ["- **medium** `setup.cfg:10` `rich` added", ""]
     repo.write("pyproject.toml", "[tool.qa-gates.blast-radius]\nlocale = 'x'\n")
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
-    assert code == 0 and "Not computed, the error is in the job log." in Path(repo.root, "r.md").read_text(encoding="utf-8")
+    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
+    assert code == 0 and lines[5:] == ["### Blast radius", "", "Not computed, the error is in the job log.", ""]
     repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--no-blast-radius", "--output", "r.md")
     assert "Blast radius" not in Path(repo.root, "r.md").read_text(encoding="utf-8")
 
