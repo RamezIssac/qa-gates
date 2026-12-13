@@ -63,17 +63,20 @@ def test_tree_follows_lineage_imports_and_module_callers():
     tree = blast_code.Tree({
         "m.py": "class Z:\n    pass\nclass A(Z): pass\nclass C: pass\nclass B(C): pass\nclass D(A, B): pass\nclass Y(Z): pass\nclass W(Y): pass\n",
         "n.py": "import m\n\n\nclass E(m.Z):\n    pass\n",
-        "k.py": "class K:\n    @classmethod\n    def make(cls):\n        return cls.build()\n\n    @staticmethod\n    def build():\n        pass\n",
-        "pkg/__init__.py": "from .a import f\nf()\n",
-        "pkg/a.py": "def f():\n    pass\n\n\ndef __dunder__():\n    pass\n",
-        "pkg/b.py": "from . import a\na.f()\n",
-        "src/c.py": "import pkg.a as alias\nalias.f()\nobj.__dunder__()\n",
+        "k.py": (
+            "class K:\n    @classmethod\n    def make(cls):\n        return cls.build()\n\n    @staticmethod\n    def build():\n        pass\n\n\n"
+            "class L:\n    def build(self):\n        pass\n"
+        ),
+        "pkg/sub/__init__.py": "from .a import f\nf()\n",
+        "pkg/sub/a.py": "def f():\n    pass\n\n\ndef __dunder__():\n    pass\n",
+        "pkg/sub/b.py": "from . import a\na.f()\n",
+        "src/c.py": "import pkg.sub.a as alias\nalias.f()\nobj.__dunder__()\n",
     })
     assert tree.ancestors("D") == {"D", "A", "B", "C", "Z"}
     assert tree.related("Z") == {"Z", "A", "D", "Y", "W", "E"}
-    direct, every = tree.reach(("pkg/a.py", "f", 1))
-    assert sorted(direct) == sorted(every) == [("`pkg.b`", "pkg/b.py", 1), ("`pkg`", "pkg/__init__.py", 1), ("`src.c`", "src/c.py", 1)]
-    assert tree.reach(("pkg/a.py", "__dunder__", 5)) == ([], [])
+    direct, every = tree.reach(("pkg/sub/a.py", "f", 1))
+    assert sorted(direct) == sorted(every) == [("`pkg.sub.b`", "pkg/sub/b.py", 1), ("`pkg.sub`", "pkg/sub/__init__.py", 1), ("`src.c`", "src/c.py", 1)]
+    assert tree.reach(("pkg/sub/a.py", "__dunder__", 5)) == ([], [])
     assert tree.reach(("k.py", "K.build", 7))[0] == [("`K.make()`", "k.py", 3)]
 
 
@@ -91,18 +94,26 @@ def test_defaults_cover_keyword_only_new_defaults_and_nested_classes():
     assert blast_code.parameter_defaults(func) == {"b": "1", "d": "2"}
     source = "class Outer:\n    class Inner:\n        x = 1\n\n\ndef f():\n    class Local:\n        y: int = 2\n        z: int\n"
     assert blast_code.class_attributes(ast.parse(source)) == {"Outer.Inner.x": ("1", 3, "Inner"), "f.Local.y": ("2", 8, "Local")}
-    head = "def helper(rows, size=None):\n    return rows\n\n\ndef page():\n    return helper([])\n\n\ndef top():\n    return page()\n"
+    head = "def helper(rows, size=None):\n    return rows\n\n\ndef page():\n    return helper([])\n\n\ndef top():\n    return page()\n\n\ndef other(a):\n    pass\n"
     tree = blast_code.Tree({"a.py": head})
-    facts = blast_code.default_facts(tree, [("a.py", "def helper(rows):\n    return rows\n")])
-    assert lines(facts) == ["high `a.py:1` `helper()` parameter `size` default `no default` to `None`: 1 caller"]
+    facts = blast_code.default_facts(tree, [("a.py", "def helper(rows):\n    return rows\n\n\ndef other(a=1):\n    pass\n")])
+    assert lines(facts) == [
+        "high `a.py:1` `helper()` parameter `size` default `no default` to `None`: 1 caller",
+        "high `a.py:13` `other()` parameter `a` default `1` to `no default`: 0 callers",
+    ]
     assert list(blast_code.attribute_facts(tree, "a.py", {}, {"A.x": ("1", 2, "A")})) == []
+    nested = blast_code.Tree({"n.py": "class Outer:\n    class Inner:\n        x = 1\n\n\nclass Sub(Outer.Inner):\n    x = 3\n\n\nclass Plain(Outer.Inner):\n    pass\n"})
+    before, after = {"Outer.Inner.x": ("1", 3, "Inner"), "Lone.y": ("1", 9, "Lone")}, {"Outer.Inner.x": ("2", 3, "Inner"), "Lone.y": ("2", 9, "Lone")}
+    assert lines(blast_code.attribute_facts(nested, "n.py", before, after)) == [
+        "high `n.py:9` `Lone.y` `1` to `2`", "high `n.py:3` `Outer.Inner.x` `1` to `2`: inherited by 1 subclass: `Plain` (`n.py:10`)",
+    ]
 
 
 def test_public_names_list_three_and_count_the_rest():
     added = [(f"pkg.n{number}",) for number in range(5)]
-    facts = blast_code.api_facts((added, [("pkg.gone",)], [("pkg.sig",)]))
+    facts = blast_code.api_facts((added, [("pkg.a",), ("pkg.b",), ("pkg.c",)], [("pkg.sig",)]))
     assert lines(facts) == [
-        "high 1 public name removed: `pkg.gone`", "medium 1 public name re-signed: `pkg.sig`",
+        "high 3 public names removed: `pkg.a`, `pkg.b`, `pkg.c`", "medium 1 public name re-signed: `pkg.sig`",
         "low 5 public names added: `pkg.n0`, `pkg.n1`, `pkg.n2` and 2 more",
     ]
 
@@ -139,7 +150,8 @@ new = ["one", "two>=1"]
 
 
 def test_packaging_reads_pyproject_extras_bounds_and_skips_deleted_files():
-    found = lines(blast_code.dependency_facts(stub({"pyproject.toml": PYPROJECT_HEAD}, {"pyproject.toml": PYPROJECT_BASE, "setup.cfg": "[options]\n"})))
+    deleted = "[options]\ninstall_requires =\n    a\n"
+    found = lines(blast_code.dependency_facts(stub({"pyproject.toml": PYPROJECT_HEAD}, {"pyproject.toml": PYPROJECT_BASE, "setup.cfg": deleted})))
     assert found == [
         "medium `pyproject.toml:5` `httpx` bound changed in extra `api`: `>=0.20` to `>=0.20,<1`",
         "medium `pyproject.toml:6` extra `new` added: `one`, `two>=1`",
@@ -150,8 +162,13 @@ def test_packaging_reads_pyproject_extras_bounds_and_skips_deleted_files():
         "medium `pyproject.toml:2` `requires-python>=3.11` added",
     ]
     assert blast_code.requirement_lines(["Rich_Text >= 1", "# django>=1", ""]) == {"rich-text": ("Rich_Text", ">=1")}
-    cfg = "[options]\npython_requires = >= 3.11\n"
-    assert lines(blast_code.packaging_facts("setup.cfg", ("[options]\n", cfg))) == ["medium `setup.cfg:2` `python_requires>=3.11` added"]
+    cfg = "[options]\npython_requires = >= 3.11\n[options.extras_require]\nDocs =\n    sphinx\n"
+    assert lines(blast_code.packaging_facts("setup.cfg", ("[options]\n", cfg))) == [
+        "medium `setup.cfg:4` extra `docs` added: `sphinx`", "medium `setup.cfg:2` `python_requires>=3.11` added",
+    ]
+    assert lines(blast_code.packaging_facts("setup.cfg", (deleted, "[options]\n"))) == ["high `setup.cfg:3` `a` removed"]
+    assert lines(blast_code.dependency_facts(stub({"setup.cfg": deleted}, {}))) == ["medium `setup.cfg:3` `a` added"]
+    assert blast_code.line_of("a\nb\n", "z") == 1
 
 
 def test_templates_report_added_deleted_renamed_and_unnamed_variables():
@@ -222,6 +239,12 @@ def test_docs_pages_labels_toctrees_and_includes():
         "medium `src/pkg/mod.py` changed, feeds 1 page: `autoclass` (`docs/api.rst:2`)",
         "low `docs/api.rst:4` now includes `docs/extra.py` (`literalinclude`)",
     ]
+    edge = stub({"docs/plan.md": "# Plan\n", "archive/x.rst": "X\n=\n"}, {"drafts/plan.md": "# Plan\n", "docs/x.rst": "X\n=\n"},
+                renames=[("drafts/plan.md", "docs/plan.md"), ("docs/x.rst", "archive/x.rst")])
+    assert lines(blast_docs.facts(edge)) == ["low `docs/plan.md` page added, listed in no toctree", "high `docs/x.rst` page deleted"]
+    names = ["automodule", "autoclass", "autofunction", "automethod", "autoattribute", "autoexception", "autodata"]
+    page = blast_docs.parse_page("docs/api.rst", "".join(f".. {name}:: pkg.mod.x\n" for name in names), "docs", {"pkg.mod": "src/pkg/mod.py"})
+    assert page.includes == [("src/pkg/mod.py", number, name) for number, name in enumerate(names, start=1)]
     index = stub({"docs/index.rst": "Home\n====\n", "docs/conf.py": "x = 2\n"}, {"docs/conf.py": "x = 1\n"})
     assert lines(blast_docs.facts(index)) == ["low `docs/index.rst` page added", "medium `docs/conf.py` changed: the Sphinx build of all 1 pages"]
 
@@ -229,7 +252,7 @@ def test_docs_pages_labels_toctrees_and_includes():
 def test_messages_from_every_gettext_call_and_template_tag():
     names = ["_", "gettext", "gettext_lazy", "gettext_noop", "ugettext", "ugettext_lazy", "ngettext", "ngettext_lazy", "ungettext"]
     contexts = ["pgettext", "pgettext_lazy", "npgettext", "npgettext_lazy"]
-    source = "".join(f"translation.{name}('{name}')\n" for name in names) + "".join(f"{name}('ctx', '{name}', 'many', 2)\n" for name in contexts)
+    source = "".join(f"translation.{name}('{name}', 'other')\n" for name in names) + "".join(f"{name}('ctx', '{name}', 'many', 2)\n" for name in contexts)
     source += "_()\n_(name)\npgettext('ctx')\npgettext(ctx, 'x')\nfactory()('y')\n"
     assert blast_docs.python_messages(source) == {
         **{("", name): number for number, name in enumerate(names, start=1)},
@@ -238,19 +261,25 @@ def test_messages_from_every_gettext_call_and_template_tag():
     template = "\n{% trans 'A' %}\n{% blocktrans context 'menu' %}Open {{ x }}{% endblocktrans %}\n"
     assert blast_docs.template_messages(template) == {("", "A"): 2, ("menu", "Open %(x)s"): 3}
     assert blast_docs.unescape(r"a\nb\tc\"d\\e") == 'a\nb\tc"d\\e'
+    po = '#, fuzzy\nmsgid "Fz"\nmsgstr "x"\n\n#, python-format\nmsgid "Py %s"\nmsgstr "y"\n'
+    assert blast_docs.translated(po) == {("", "Py %s")}
     assert blast_docs.language("ar/LC_MESSAGES/x.po") == "ar" and blast_docs.language("po/de.po") == "de"
 
 
 def test_translations_lost_show_three_shortened_messages():
     long = "A message that runs well past the forty character cut"
-    texts = [long, "Second", "Third\\nline", "Fourth"]
+    texts = [long, "Second", "Before\\nline", "Fourth", "Moved"]
     source = "".join(f"_('{text}')\n" for text in texts)
-    po = "".join(f'msgid "{text}"\nmsgstr "x"\n\n' for text in texts) + '#, python-format\nmsgid "Kept %s"\nmsgstr "y"\n'
-    change = stub({"app.py": "_('Kept %s')\n", "locale/ar/LC_MESSAGES/django.po": po}, {"app.py": source, "locale/ar/LC_MESSAGES/django.po": po})
+    po = "".join(f'msgid "{text}"\nmsgstr "x"\n\n' for text in texts)
+    de = "".join(f'msgid "{text}"\nmsgstr "x"\n\n' for text in texts[:3])
+    files = {"other.py": "_('Moved')\n", "locale/ar/LC_MESSAGES/django.po": po, "locale/de/LC_MESSAGES/django.po": de}
+    change = stub({**files, "app.py": ""}, {**files, "app.py": source})
     change.settings["locale"] = ("locale/*",)
     assert lines(blast_docs.translation_facts(change)) == [
         'high `locale/ar/LC_MESSAGES/django.po` ar: 4 translated messages gone from the source: "A message that runs well past the forty " (`app.py:1`), '
-        '"Fourth" (`app.py:4`), "Second" (`app.py:2`) and 1 more'
+        '"Before line" (`app.py:3`), "Fourth" (`app.py:4`) and 1 more',
+        'high `locale/de/LC_MESSAGES/django.po` de: 3 translated messages gone from the source: "A message that runs well past the forty " (`app.py:1`), '
+        '"Before line" (`app.py:3`), "Second" (`app.py:2`)',
     ]
     po_stray = '"stray"\nmsgid "S"\nmsgstr ""\n"Tawil"\n'
     assert blast_docs.translated(po_stray) == {("", "S")}
@@ -261,7 +290,7 @@ def test_blast_radius_settings_errors_name_the_key():
         config.blast_radius({"docs-source": 1})
     with pytest.raises(ValueError, match=r"^blast-radius\.locale must be a list of globs, found 'x'$"):
         config.blast_radius({"locale": "x"})
-    assert config.blast_radius({"locale": ["a/*.po"]})["locale"] == ("a/*.po",)
+    assert config.blast_radius({"locale": ["a/*.po"]})["locale"] == ("a/*.po",) and config.Settings().blast_radius == config.BLAST_RADIUS
 
 
 def test_report_help_names_the_blast_radius(repo, monkeypatch):

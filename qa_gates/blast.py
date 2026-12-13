@@ -72,7 +72,7 @@ class Change:
     @cached_property
     def statuses(self):
         """Return [(status letter, old path, new path)] from git diff, renames followed; both paths equal unless renamed."""
-        tokens = iter(git("-c", "core.quotePath=false", "diff", "--name-status", "-z", "-M", self.base).decode().split("\0")[:-1])
+        tokens = iter(git("diff", "--name-status", "-z", "-M", self.base).decode().split("\0")[:-1])
         found = []
         for status in tokens:
             old = next(tokens)
@@ -82,12 +82,12 @@ class Change:
     @cached_property
     def head_paths(self):
         """The paths git tracks in the working tree."""
-        return [path for path in git("-c", "core.quotePath=false", "ls-files", "-z").decode().split("\0") if path]
+        return [path for path in git("ls-files", "-z").decode().split("\0") if path]
 
     @cached_property
     def base_paths(self):
         """The paths at the base commit."""
-        return {path for path in git("-c", "core.quotePath=false", "ls-tree", "-r", "-z", "--name-only", self.base).decode().split("\0") if path}
+        return {path for path in git("ls-tree", "-r", "-z", "--name-only", self.base).decode().split("\0") if path}
 
     @cached_property
     def docs_source(self):

@@ -43,7 +43,7 @@ class Page(NamedTuple):
 def resolve(target, folder, source):
     """Return the repository path a docs target names: relative to the page's folder, or with a leading / to the source dir."""
     target = target.strip()
-    return posixpath.normpath(posixpath.join(source if target.startswith("/") else folder, target.lstrip("/")))
+    return posixpath.normpath(posixpath.join(source, target[1:]) if target.startswith("/") else posixpath.join(folder, target))
 
 
 def docname(target, folder, source):
@@ -114,7 +114,7 @@ def page_facts(pages, entries, source):
             orphan = stem not in listed and stem != f"{source}/index"
             yield Fact("page-added", f"`{new}` page added" + (", listed in no toctree" if orphan else ""))
             continue
-        if status in "DR":
+        if status in ("D", "R"):
             refs = pointing_at(pages, posixpath.splitext(old)[0])
             verb = "deleted" if status == "D" else f"renamed to `{new}`"
             yield Fact("page-gone", f"`{old}` page {verb}" + (f", still pointed at by {places(refs, 'place')}" if refs else ""))
@@ -186,12 +186,18 @@ def is_page(path, source):
     return path.startswith(f"{source}/") and path.endswith(PAGE_SUFFIXES)
 
 
+def page_entry(status, old, new, source):
+    """Return the (status, old, new) of a page change; a rename across the docs source edge is an add or a delete, None for other files."""
+    was, now = is_page(old, source), is_page(new, source)
+    return (status, old, new) if was and now else ("A", new, new) if now else ("D", old, old) if was else None
+
+
 def facts(change):
     """Return the docs facts of a change: pages, labels, toctrees, moved sections, includes, the Sphinx config, translations."""
     source = change.docs_source
     modules = {module_of(path).removeprefix("src."): path for path in change.head_paths if path.endswith(".py")}
     after = {path: parse_page(path, change.head(path), source, modules) for path in change.head_paths if is_page(path, source)}
-    entries = [(status, old, new) for status, old, new in change.statuses if is_page(old, source) or is_page(new, source)]
+    entries = [entry for row in change.statuses if (entry := page_entry(*row, source))]
     touched = {new for _status, _old, new in entries}
     before = {path: page for path, page in after.items() if path not in touched}
     base = change.at_base([old for _status, old, _new in entries])

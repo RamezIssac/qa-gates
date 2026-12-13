@@ -199,8 +199,9 @@ def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo):
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
     lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
     assert code == 0 and lines[5:] == ["### Blast radius", "", "Not computed, the error is in the job log.", ""]
-    repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--no-blast-radius", "--output", "r.md")
-    assert "Blast radius" not in Path(repo.root, "r.md").read_text(encoding="utf-8")
+    repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--no-blast-radius", "--public", "--output", "r.md")
+    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
+    assert "### Blast radius" not in lines and lines[4:7] == ["", "### Public API", ""] and lines[-1] == ""
 
 
 def test_po_entries_skip_fuzzy_obsolete_and_untranslated_and_join_continuations():
@@ -235,7 +236,7 @@ def test_requirements_floors_and_relative_imports():
         "install": {"django": ("Django", ">=5.2"), "rich": ("rich", "")}, "python": {"python": ("requires-python", ">=3.11")},
     }
     assert blast_code.floor(">=5.2,<6") > blast_code.floor(">=4.2.10") > blast_code.floor("") == ()
-    assert blast_code.declared("setup.cfg", "[options\n") == {}
+    assert blast_code.declared("setup.cfg", "[options\n") == {"install": {}, "python": {}}
     assert blast_code.migration_operations(blast_code.parse("x = 1\n")) == []
     tree = blast_code.parse("from . import views\nfrom ..core import helper as h\nimport os.path\nimport json as j\n")
     assert blast_code.imports("pkg/sub/mod.py", tree) == {"views": "pkg.sub.views", "h": "pkg.core.helper", "os": "os", "j": "json"}

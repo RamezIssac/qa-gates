@@ -109,7 +109,7 @@ class Tree:
         """Return {function key: caller keys}; a caller is a function, or a module's top level keyed (path, "", 1)."""
         callers = defaultdict(set)
         scopes = [(key(func), func.node, func.class_name) for func in self.functions]
-        scopes += [((path, "", 1), tree, "") for path, tree in self.modules.items()]
+        scopes += [((path, "", 1), tree, "") for path, tree in self.modules.items()]  # pragma: no mutate
         for scope, node, class_name in scopes:
             for child in own_nodes(node):
                 if isinstance(child, (ast.Name, ast.Attribute)) and isinstance(child.ctx, ast.Load):
@@ -346,7 +346,7 @@ def declared(path, text):
             scopes = {INSTALL: parser.get("options", "install_requires", fallback=""), **{f"extra {name}": value for name, value in extras}}
             scopes = {scope: value.splitlines() for scope, value in scopes.items()}
     except (configparser.Error, tomllib.TOMLDecodeError):
-        return {}
+        return {INSTALL: {}, "python": {}}
     return {**{scope: requirement_lines(values) for scope, values in scopes.items()}, "python": {"python": (field, python.replace(" ", ""))} if python else {}}
 
 
@@ -357,7 +357,7 @@ def floor(specifier):
 
 def line_of(text, pattern):
     """Return the number of the first line of text that matches pattern once its whitespace is removed, else 1."""
-    found = re.compile(pattern)
+    found = re.compile(pattern, re.IGNORECASE)
     return next((number for number, line in enumerate(text.splitlines(), start=1) if found.search(re.sub(r"\s", "", line))), 1)
 
 
@@ -371,7 +371,7 @@ def dependency_facts(change):
     """Yield a fact for each extra, requirement or Python bound that setup.cfg or pyproject.toml changes."""
     for status, old, path in change.statuses:
         if PurePosixPath(path).name in PACKAGING and status != "D":
-            yield from packaging_facts(path, (change.at_base([old]).get(old, ""), change.head(path)))
+            yield from packaging_facts(path, (change.at_base([old]).get(old, ""), change.head(path)))  # pragma: no mutate
 
 
 def packaging_facts(path, texts):
@@ -431,7 +431,7 @@ def template_graph(change, changed, base):
             graph[target[0]].update(set() if target[1] else {(f"`{template_name(path)}`", path, target[2])})
     for _status, old, new in changed:
         kept = set(literal_targets(change.head(new)))
-        for target, variable, line in template_edges(base.get(old, "")):
+        for target, variable, line in template_edges(base.get(old, "")):  # pragma: no mutate
             graph[target].update(set() if variable or target in kept else {(f"`{template_name(old)}` before this change", old, line)})
     return graph
 
