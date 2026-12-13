@@ -215,10 +215,11 @@ def mutation_part(base, lines, files, command, minutes):
     return [*section[:2], *stopped, *section[2:], ""]
 
 
-def blast_part(base, names):
+def blast_part(base, names, roots):
     """Return the Blast radius section; an error becomes one line, its traceback goes to the log and the job carries on."""
     try:
         change = blast.Change(base, config.load().blast_radius)
+        names = surface.diff(base, list(roots)) if names is None else names
         return [*blast.render([*blast_code.facts(change, names), *blast_docs.facts(change)]), ""]
     except (Exception, SystemExit):
         traceback.print_exc()
@@ -238,8 +239,8 @@ def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False
     base = git("merge-base", base_ref, "HEAD").decode().strip()
     lines = added_lines(base)
     files, command = source_files(lines, roots), test_command or default_test_command()
-    names = surface.diff(base, list(roots)) if public or blast_radius else None
-    radius = blast_part(base, names) if blast_radius else []
+    names = surface.diff(base, list(roots)) if public else None
+    radius = blast_part(base, names, roots) if blast_radius else []
     parts, below, tests_failed = [MARKER, "## qa-gates report", "", f"Base `{base[:12]}`, tests: `{command}`.", "", *radius], False, False
     api = [*surface.section(names), ""] if public else []
     if coverage:

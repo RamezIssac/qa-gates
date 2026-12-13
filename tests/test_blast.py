@@ -184,7 +184,7 @@ def test_rating_takes_the_highest_level_and_names_its_grounds():
     assert blast.render([]) == ["### Blast radius", "", "**Low.** The change reaches nothing else in the repository."]
 
 
-def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo):
+def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo, monkeypatch):
     for path, text in BASE.items():
         repo.write(path, text)
     repo.commit()
@@ -197,6 +197,12 @@ def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo):
     assert lines[4:7] == ["", "### Blast radius", ""] and lines[-2:] == ["- **medium** `setup.cfg:10` `rich` added", ""]
     repo.write("pyproject.toml", "[tool.qa-gates.blast-radius]\nlocale = 'x'\n")
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
+    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
+    assert code == 0 and lines[5:] == ["### Blast radius", "", "Not computed, the error is in the job log.", ""]
+    Path(repo.root, "pyproject.toml").unlink()
+    with monkeypatch.context() as patched:
+        patched.setattr("qa_gates.surface.diff", lambda base, roots: 1 / 0)
+        code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
     lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
     assert code == 0 and lines[5:] == ["### Blast radius", "", "Not computed, the error is in the job log.", ""]
     repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--no-blast-radius", "--public", "--output", "r.md")

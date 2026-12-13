@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 from .blast import SHOWN, Fact, count, is_test, module_of, outside_tests, places
 from .callgraph import FUNCTION_NODES, collect_functions, dotted, is_super_call, skipped_dir
 
-INSTALL = "install"  # pragma: no mutate
+INSTALL = "install"
 RISKY_OPERATIONS = {"RemoveField", "DeleteModel", "RenameField", "RenameModel", "AlterField", "RunSQL", "RunPython"}
 PACKAGING = ("setup.cfg", "pyproject.toml")
 REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*([^;#]*)")
