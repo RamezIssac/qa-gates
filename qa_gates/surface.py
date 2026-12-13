@@ -99,9 +99,9 @@ def diff(base, roots):
     return added, removed, changed
 
 
-def section(base, roots):
-    """Return the markdown section listing the public names added, removed and re-signed since base."""
-    added, removed, changed = diff(base, roots)
+def section(names):
+    """Return the markdown section listing the public names added, removed and re-signed, given diff()'s result."""
+    added, removed, changed = names
     lines = ["### Public API", ""]
     if not (added or removed or changed):
         return [*lines, "No public names added, removed or changed."]

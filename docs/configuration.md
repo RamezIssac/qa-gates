@@ -61,9 +61,13 @@ max-docstring-sentences = 4        # QA403
 
 [tool.qa-gates.checklist]          # the qa-checklist skill, see checklist.md
 skip = ["mutants"]
+
+[tool.qa-gates.blast-radius]       # paths the report's blast radius reads
+docs-source = "docs/source"
+docs-templates = ["*/guide/templates/*"]
 ```
 
-The same keys in `.qa-gates.toml` drop the `tool.qa-gates` prefix (`enable = [...]` at the top, `[checklist]` for the checklist table).
+The same keys in `.qa-gates.toml` drop the `tool.qa-gates` prefix (`enable = [...]` at the top, `[checklist]` and `[blast-radius]` for the tables).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -72,8 +76,13 @@ The same keys in `.qa-gates.toml` drop the `tool.qa-gates` prefix (`enable = [..
 | `max-comment-lines` | whole number, at least 1 | `2` | Longest comment block QA401 accepts |
 | `max-docstring-sentences` | whole number, at least 1 | `3` | Most docstring sentences QA403 accepts (the least is 1) |
 | `checklist` | table | built-in steps | See [Configure the checklist](checklist.md#configure-the-checklist) |
+| `blast-radius.docs-source` | path | the folder of the shallowest `conf.py` under `docs/`, else `docs` | Sphinx source directory; the docs pages are the `.rst` and `.md` files under it |
+| `blast-radius.docs-templates` | list of globs | `["*docs/templates/*"]` | Templates that are in-app docs, listed under Docs in the blast radius |
+| `blast-radius.locale` | list of globs | `["*locale/*/LC_MESSAGES/*.po"]` | gettext catalogs the translation facts read; the language is the folder above `LC_MESSAGES` |
 
-An unknown key, a rule code outside the four house rules, a code in both lists or a limit below 1 stops the hook with the file and the key.
+Globs match the path from the repository root, and `*` also matches `/`.
+
+An unknown key, a rule code outside the four house rules, a code in both lists or a limit below 1 stops the hook with the file and the key. In the report, a bad `blast-radius` table leaves the section with one line and the error in the job log.
 The hooks read the settings of the repository they run in, locally and in the workflow's pre-commit job; the workflow has no inputs for them.
 
 ## Which findings count
@@ -123,6 +132,7 @@ Note: keep the names file in your home directory and not in the repository, beca
 
 On a pull request the `report` job runs `qa-gates report` and posts one comment, updated in place on each push:
 
+- **Blast radius** (`blast-radius: true`, the default). The code and docs in the repository the change reaches, with a high, medium or low rating. Advisory, see [Blast radius](#blast-radius).
 - **Coverage.** The tests run with coverage in every Python process they start (coverage's `.pth` hook with `COVERAGE_PROCESS_START`). The comment gives changed-line coverage, total coverage, and per changed file the changed lines the tests run and the ones they miss. With `coverage-min` set, the job fails below it, after posting the comment (unless `advisory` is on).
 - **Mutation testing.** mutmut 2 mutates the lines the PR adds in source files (tests and migrations left out) and runs the tests against each mutant. The comment counts killed, survived, timeout and untested mutants, and lists each survivor with its `file:line` and diff. A survivor is a missing test, or an equivalent mutant to mark with `# pragma: no mutate` and a reason. After `mutation-minutes` it stops, restores the sources and counts the mutants it did not reach as untested. Advisory.
 - **Public API** (`public: true`). Public module-level names, classes and public methods that the PR adds, removes or re-signs. Public means no leading underscore and not imported; a literal `__all__` decides when the module has one. Test, migration and private modules are left out. Advisory.
@@ -138,6 +148,49 @@ pip install "qa-gates[report] @ git+https://github.com/RamezIssac/qa-gates@v1"
 qa-gates report --base origin/main --public --output report.md
 ```
 
+`--no-blast-radius`, `--no-coverage` and `--no-mutation` leave a section out.
+
+## Blast radius
+
+The report opens with an advisory **Blast radius** section: the places in the repository the change reaches, read from the merge base and the head.
+Each fact is one line that names the file and line (a fact about a whole file names the file) and carries a level: high, medium or low.
+The section's rating is the highest level, followed by the facts that set it. Empty categories are left out.
+The job passes whatever the section finds, `advisory` set or not; an error inside it becomes one line in the comment and a traceback in the job log.
+
+Code facts:
+
+| Fact | What it reads |
+|---|---|
+| Changed code | Each function or method whose source differs from the base, with the functions that call or reference it, directly and through their callers, and the subclasses that inherit a changed method. A name resolves through its import or module, `self`, `cls` or `super()` in the class hierarchy, `Class.name`, or a name one definition in the repository carries. Tests count and are shown apart |
+| Changed defaults | Parameter defaults and class attribute values that differ from the base, with the subclasses that inherit them |
+| Public API | The names the Public API section lists, counted as removed, re-signed and added; one computation feeds both sections |
+| Migrations | New, edited or deleted files under `migrations/` outside tests, with their operations |
+| Dependencies | `setup.cfg` and `pyproject.toml`: requirements and extras added or removed, bounds changed, a raised floor, Python's included |
+| Templates | Changed Django templates with every template that extends or includes them, before or after the change, the Python modules that name them, and an `extends` or `include` that now names a variable. A template under a `docs-templates` glob is listed under Docs |
+
+Docs facts:
+
+| Fact | What it reads |
+|---|---|
+| Pages | reST and Markdown (MyST) pages under the Sphinx source directory added, renamed or deleted, with the pages still pointing at a gone one through `:doc:`, a toctree or an include |
+| Labels | `.. _label:` and MyST `(label)=` targets removed, with the pages whose `:ref:` still names them |
+| Toctree | Entries removed or added per page; an entry naming no page is marked |
+| Moved sections | A heading that leaves one page and appears in another |
+| Generated docs | Files a page pulls in with `include`, `literalinclude` or an autodoc directive (`automodule`, `autoclass` and the like), a CHANGELOG rendered as the release notes among them: a changed or deleted file lists the pages it feeds |
+| Sphinx config | A change to the source directory's `conf.py` |
+| In-app docs | Templates under `docs-templates`, read as in Templates |
+| Translations | gettext messages (`gettext`, `_`, `pgettext` and their variants in Python; `trans`, `translate` and `blocktrans` in templates) that leave the source while a `.po` file under `locale` holds a translation for them, per language |
+
+The rating rule, held in `qa_gates/blast.py` as the `KINDS` table:
+
+| Level | Facts |
+|---|---|
+| high | a default value changed; a public name removed; a migration edited, deleted or holding `RemoveField`, `DeleteModel`, `RenameField`, `RenameModel`, `AlterField`, `RunSQL` or `RunPython`; a dependency floor raised; a requirement or extra removed; a deleted template still referenced; a docs page deleted or renamed; a label removed while pages refer to it; a deleted file a page still includes; a translated message gone from the source; changed code or a changed template reaching 10 or more places outside tests |
+| medium | changed code or a changed template reaching 1 to 9 places outside tests; a public name re-signed; a new migration; a requirement or extra added or re-bounded; a label removed; a toctree entry removed; a section moved to another page; a changed file a page includes; a Sphinx config change |
+| low | a public name added; a docs page added; a toctree entry added; a new include of an unchanged file; changed code or a changed template reaching only tests |
+
+The section covers the repository under review. Which other projects and deployments pick the change up is outside its reach.
+
 ## Workflow inputs
 
 | Input | Default | Meaning |
@@ -150,6 +203,7 @@ qa-gates report --base origin/main --public --output report.md
 | `mutation` | `true` | Mutation testing on the changed lines in the PR comment |
 | `mutation-minutes` | `30` | Time budget for mutation testing; the mutants it does not reach count as untested. The job stops at 60 minutes |
 | `public` | `false` | Public API added, removed or re-signed, in the PR comment |
+| `blast-radius` | `true` | Advisory [blast radius](#blast-radius) in the PR comment; the job passes whatever it finds |
 | `src` | empty | Comma-separated source roots for coverage, mutation and the public API; empty is the repository |
 | `test-command` | detected | Shell command that runs the tests, see [The pull request report](#the-pull-request-report) |
 | `advisory` | `false` | Report hook findings and coverage under `coverage-min` in the job summary and PR comment without failing the run; pre-commit and report errors still fail |
@@ -190,6 +244,7 @@ jobs:
 | Coverage | changed-line and total coverage in the PR comment; `coverage-min` gates when set |
 | Mutation testing | mutmut 2 on the lines the PR adds, advisory PR comment |
 | Public API surface | opt-in advisory PR comment: names added, removed, re-signed |
+| Blast radius | advisory PR comment, on by default: in-repository code and docs facts with a high, medium or low rating |
 | Private names | opt-in gate for public repositories; the deny list lives outside qa-gates |
 | Docs language | gate on Markdown, reST and `docs/`: EN/AR twin parity always; prohibitions and em dashes when enabled |
 | House rules (em dash, prohibitions, comment length, docstring cap) | `[tool.qa-gates]` enable and disable lists; em dash and prohibitions off by default |
