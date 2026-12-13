@@ -152,7 +152,7 @@ def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo):
     repo.commit()
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
     text = Path(repo.root, "r.md").read_text(encoding="utf-8")
-    assert code == 0 and text.index("### Blast radius") < text.index("qa-gates report") + 200 and "`django` floor raised" in text
+    assert code == 0 and text.splitlines()[5] == "### Blast radius" and "`django` floor raised" in text
     repo.write("pyproject.toml", "[tool.qa-gates.blast-radius]\nlocale = 'x'\n")
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
     assert code == 0 and "Not computed, the error is in the job log." in Path(repo.root, "r.md").read_text(encoding="utf-8")

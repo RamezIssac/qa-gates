@@ -263,8 +263,8 @@ def default_facts(tree, sources):
         before, after = function_nodes(path, base_text), {func.qualname: func for func in tree.functions if func.module == path}
         for name in sorted(before.keys() & after.keys()):
             old, new, func = parameter_defaults(before[name]), parameter_defaults(after[name].node), after[name]
+            heirs = tree.inheritors(func.class_name, func.node.name) if func.class_name and old != new else []
             for parameter in sorted(param for param in old.keys() | new.keys() if old.get(param) != new.get(param)):
-                heirs = tree.inheritors(func.class_name, func.node.name) if func.class_name else []
                 was, now = old.get(parameter, "no default"), new.get(parameter, "no default")
                 text = f"`{path}:{func.node.lineno}` `{name}()` parameter `{parameter}` default `{was}` to `{now}`: {count(len(tree.reach(key(func))[0]), 'caller')}"
                 yield Fact("default", text + (f", inherited by {places(heirs, 'subclass')}" if heirs else ""))
@@ -432,8 +432,10 @@ def template_graph(change, changed, base):
 def template_facts(change, tree):
     """Yield one fact per changed template: what extends, includes or names it; under a docs-templates glob it goes under Docs."""
     changed = [(status, old, new) for status, old, new in change.statuses if template_name(new)]
-    base = change.at_base([old for status, old, _new in changed if status != "A"]) if changed else {}
-    graph = template_graph(change, changed, base) if changed else {}
+    if not changed:
+        return
+    base = change.at_base([old for status, old, _new in changed if status != "A"])
+    graph = template_graph(change, changed, base)
     for status, old, path in changed:
         reached = template_reach(graph, template_name(path))
         switches = variable_switches(literal_targets(base.get(old, "")), change.head(path), tree.strings)

@@ -76,9 +76,9 @@ def directive_source(match, page, modules):
     name, argument = match[2] or match[3], match[4]
     if name in INCLUDES and argument:
         return resolve(argument, *page), name
-    parts = argument.split(".")
+    parts = argument.split(".") if name in AUTODOC else []
     found = next((modules[".".join(parts[:end])] for end in range(len(parts), 0, -1) if ".".join(parts[:end]) in modules), None)
-    return (found, name) if name in AUTODOC and found else None
+    return (found, name) if found else None
 
 
 def parse_page(path, text, source, modules):
