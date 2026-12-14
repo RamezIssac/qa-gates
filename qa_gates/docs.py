@@ -67,14 +67,20 @@ def prohibition_findings(path, lines, touched):
             yield Finding(path, number, "QA801", f'prohibition "{match[1]}": {FIX_HINT}')
 
 
+def headings(lines, suffix):
+    """Yield (line number, title) for Markdown `#` headings and underlined (setext or reST) headings outside code blocks."""
+    previous = (0, "")  # pragma: no mutate
+    for number, line in prose_lines(lines, suffix):
+        if atx := ATX_HEADING.match(line):
+            yield number, line[atx.end():].strip()
+        elif ADORNMENT.match(line) and previous[1].strip() and not ADORNMENT.match(previous[1]):
+            yield previous[0], previous[1].strip()
+        previous = (number, line)
+
+
 def heading_count(lines, suffix):
-    """Count Markdown `#` headings and underlined (Markdown setext or reST) headings outside code blocks."""
-    count, previous = 0, ""
-    for _number, line in prose_lines(lines, suffix):
-        underline = ADORNMENT.match(line) and previous.strip() and not ADORNMENT.match(previous)
-        count += bool(ATX_HEADING.match(line) or underline)
-        previous = line
-    return count
+    """Count the headings of a page."""
+    return sum(1 for _heading in headings(lines, suffix))
 
 
 def twin(path):

@@ -8,7 +8,9 @@ PYPROJECT, STANDALONE = "pyproject.toml", ".qa-gates.toml"
 HOUSE_RULES = {"QA401": True, "QA402": False, "QA403": True, "QA801": False}  # code: on by default
 LIMITS = {"max-comment-lines": 2, "max-docstring-sentences": 3}
 BUILTIN_STEPS = ("gates", "interaction", "simplify", "mutants", "proof", "pr-text")
-TOP_KEYS = {"enable", "disable", *LIMITS, "checklist"}
+# Paths the report's blast radius reads; "" for docs-source finds the conf.py under docs/. Globs match across "/".
+BLAST_RADIUS = {"docs-source": "", "docs-templates": ("*docs/templates/*",), "locale": ("*locale/*/LC_MESSAGES/*.po",)}
+TOP_KEYS = {"enable", "disable", *LIMITS, "checklist", "blast-radius"}
 CHECKLIST_KEYS = {"skip", "step"}
 STEP_KEYS = {"name", "run", "instruction", "after", "required"}
 
@@ -37,6 +39,7 @@ class Settings:
     limits: dict = field(default_factory=lambda: dict(LIMITS))
     steps: tuple = tuple(Step(name) for name in BUILTIN_STEPS)
     source: str = ""
+    blast_radius: dict = field(default_factory=lambda: dict(BLAST_RADIUS))
 
     def enabled(self, code):
         """True unless `code` is a house rule switched off; the objective rules are always on."""
@@ -71,7 +74,20 @@ def parse(table, source=""):
     for name, value in limits.items():
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError(f"{name} must be a whole number of at least 1, found {value!r}")
-    return Settings(rules, limits, checklist(table.get("checklist", {})), source)
+    return Settings(rules, limits, checklist(table.get("checklist", {})), source, blast_radius(table.get("blast-radius", {})))
+
+
+def blast_radius(table):
+    """Return the blast-radius paths: docs-source a string, docs-templates and locale lists of globs."""
+    unknown(table, set(BLAST_RADIUS), "blast-radius.")
+    found = {**BLAST_RADIUS, **table}
+    if not isinstance(found["docs-source"], str):
+        raise ValueError(f"blast-radius.docs-source must be a path, found {found['docs-source']!r}")
+    for key in ("docs-templates", "locale"):
+        if not isinstance(found[key], (list, tuple)) or not all(isinstance(glob, str) for glob in found[key]):
+            raise ValueError(f"blast-radius.{key} must be a list of globs, found {found[key]!r}")
+        found[key] = tuple(found[key])
+    return found
 
 
 def checklist(table):

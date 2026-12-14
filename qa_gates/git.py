@@ -79,10 +79,10 @@ def added_lines(base):
     return lines
 
 
-def files_at(commit, roots):
-    """Return {path: text} for the .py files under roots (paths relative to the repository root) at commit."""
+def files_at(commit, roots, suffixes=(".py",)):
+    """Return {path: text} for the files ending in suffixes under roots (paths relative to the repository root) at commit."""
     listed = git("ls-tree", "-r", "-z", "--name-only", commit, "--", *roots).decode().split("\0")
-    paths = [path for path in listed if path.endswith(".py")]
+    paths = [path for path in listed if path and path.endswith(suffixes)]
     if not paths:
         return {}
     out = git("cat-file", "--batch", stdin="".join(f"{commit}:{path}\n" for path in paths).encode())

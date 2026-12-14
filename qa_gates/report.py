@@ -1,4 +1,4 @@
-"""The pull request report: changed-line and total coverage, mutation testing on the changed lines, and the public API.
+"""The pull request report: blast radius, changed-line and total coverage, mutation testing on the changed lines, the public API.
 
 `qa-gates report` runs the project's tests and writes one markdown comment; the reusable workflow posts it on the PR.
 """
@@ -11,11 +11,12 @@ import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
-from . import surface
+from . import blast, blast_code, blast_docs, config, surface
 from .callgraph import skipped_dir
 from .git import added_lines, git
 
@@ -214,21 +215,34 @@ def mutation_part(base, lines, files, command, minutes):
     return [*section[:2], *stopped, *section[2:], ""]
 
 
+def blast_part(base, names, roots):
+    """Return the Blast radius section; an error becomes one line, its traceback goes to the log and the job carries on."""
+    try:
+        change = blast.Change(base, config.load().blast_radius)
+        names = surface.diff(base, list(roots)) if names is None else names
+        return [*blast.render([*blast_code.facts(change, names), *blast_docs.facts(change)]), ""]
+    except (Exception, SystemExit):
+        traceback.print_exc()
+        return ["### Blast radius", "", "Not computed, the error is in the job log.", ""]
+
+
 def write_report(output, parts):
     """Write the report's markdown lines to output."""
     Path(output).write_text("\n".join(parts), encoding="utf-8")
 
 
-def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False, roots=(".",), minimum=None, minutes=30, output="qa-report.md"):
+def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False, blast_radius=True, roots=(".",), minimum=None, minutes=30, output="qa-report.md"):  # pragma: no mutate
     """Write the report on the change since the merge base of base_ref and HEAD; 1 when changed-line coverage is under minimum.
 
-    The public API is read before mutmut touches the sources, and the coverage part is on disk before mutation starts.
+    The blast radius and public API are read before mutmut touches the sources, and the coverage part is on disk before mutation starts.
     """
     base = git("merge-base", base_ref, "HEAD").decode().strip()
     lines = added_lines(base)
     files, command = source_files(lines, roots), test_command or default_test_command()
-    parts, below, tests_failed = [MARKER, "## qa-gates report", "", f"Base `{base[:12]}`, tests: `{command}`.", ""], False, False
-    api = [*surface.section(base, list(roots)), ""] if public else []
+    names = surface.diff(base, list(roots)) if public else None
+    radius = blast_part(base, names, roots) if blast_radius else []
+    parts, below, tests_failed = [MARKER, "## qa-gates report", "", f"Base `{base[:12]}`, tests: `{command}`.", "", *radius], False, False
+    api = [*surface.section(names), ""] if public else []
     if coverage:
         section, below, tests_failed = coverage_part(command, roots, lines, files, minimum)
         parts += section
