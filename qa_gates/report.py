@@ -126,12 +126,10 @@ def coverage_section(data, rows, minimum=None, branch_minimum=None):
     totals = data["totals"]
     total = f"total {ratio(totals['covered_lines'], totals['num_statements'])} statements"
     total += f", {ratio(totals['covered_branches'], totals['num_branches'])} branches" if totals.get("num_branches") else ""
-    executable = sum(len(changed) for _path, changed, *_rest in rows)
+    executable, branches = (sum(len(row[index]) for row in rows) for index in (1, 3))
     if not executable:
         return ["### Coverage", "", f"Changed lines: no executable source lines changed; {total}."], False
-    run = executable - sum(len(missing) for _path, _changed, missing, *_rest in rows)
-    branches = sum(len(row[3]) for row in rows)
-    taken = branches - sum(len(row[4]) for row in rows)
+    run, taken = executable - sum(len(row[2]) for row in rows), branches - sum(len(row[4]) for row in rows)
     found = [("changed lines", run, executable, minimum), ("changed branches", taken, branches, branch_minimum)]
     below = [f"Below the {floor:g}% minimum for {name}." for name, part, whole, floor in found if floor is not None and whole and 100 * part / whole < floor]
     branch_text = f", changed branches {ratio(taken, branches)}" if branches else ""
@@ -212,8 +210,8 @@ def mutation_section(found):
     lines += ["| Mutants | Killed | Survived | Timeout | Not run | Other |", "|---:|---:|---:|---:|---:|---:|"]
     lines += [f"| {len(found)} | {killed} | {len(survivors)} | {timeout} | {not_run} | {other} |"]
     if survivors:
-        lines += ["", f"<details><summary>{len(survivors)} surviving mutants: a missing test, or an equivalent mutant to mark with "
-                  "<code># pragma: no mutate</code></summary>", "", "| Location | Original | Mutant |", "|---|---|---|"]
+        summary = f"{len(survivors)} surviving mutants: a missing test, or an equivalent mutant to mark with <code># pragma: no mutate</code>"
+        lines += ["", f"<details><summary>{summary}</summary>", "", "| Location | Original | Mutant |", "|---|---|---|"]
         lines += [f"| `{path}:{line or '?'}` | {cell(old)} | {cell(new)} |" for path, line, old, new in survivors[:MAX_SURVIVORS]]
         lines += ["", f"{len(survivors) - MAX_SURVIVORS} more: rerun locally for the full list."] if len(survivors) > MAX_SURVIVORS else []
         lines += ["", "</details>"]

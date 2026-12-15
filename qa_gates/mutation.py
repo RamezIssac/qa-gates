@@ -26,7 +26,7 @@ def configure(spec):
         "also_copy": [*project("also_copy", []), *spec["also_copy"]],
         "mutate_only_covered_lines": True,
         "use_git_change_detection": False,
-        **({"pytest_add_cli_args": spec["pytest_args"]} if spec["pytest_args"] is not None else {}),
+        "pytest_add_cli_args": spec["pytest_args"] or [],
     }
     configuration._config_reader = lambda: lambda key, default: overrides.get(key, project(key, default))
     configuration.reset_config()
@@ -42,7 +42,8 @@ def run_tests(command, name, timeout=None):
     """Run the shell test command in mutants/ with mutant `name` active; return its exit code, TIMEOUT when it runs too long."""
     roots = [str(root.absolute()) for root in (Path("mutants"), Path("mutants/src")) if root.is_dir()]
     env = {**os.environ, "MUTANT_UNDER_TEST": name, "PYTHONPATH": os.pathsep.join(filter(None, [*roots, os.environ.get("PYTHONPATH")]))}
-    process = subprocess.Popen(command, shell=True, cwd="mutants", env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    process = subprocess.Popen(command, shell=True, cwd="mutants", env=env, start_new_session=True, **quiet)
     try:
         return process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
