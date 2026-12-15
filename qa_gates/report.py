@@ -190,6 +190,14 @@ def mutate(spec, minutes):
     return code, mutants
 
 
+def excerpt(old, new, context=16):
+    """Trim the common start and end of a mutated line, keeping some context on each side."""
+    start = len(os.path.commonprefix([old, new]))
+    end = min(len(os.path.commonprefix([old[::-1], new[::-1]])), min(len(old), len(new)) - start)
+    left, right = max(start - context, 0), max(end - context, 0)
+    return tuple(("..." if left else "") + text[left:len(text) - right] + ("..." if right else "") for text in (old, new))
+
+
 def cell(text):
     """Render one side of a mutant as a table cell: inline code, cut at MAX_CELL characters."""
     if not text:
@@ -212,7 +220,7 @@ def mutation_section(found):
     if survivors:
         summary = f"{len(survivors)} surviving mutants: a missing test, or an equivalent mutant to mark with <code># pragma: no mutate</code>"
         lines += ["", f"<details><summary>{summary}</summary>", "", "| Location | Original | Mutant |", "|---|---|---|"]
-        lines += [f"| `{path}:{line or '?'}` | {cell(old)} | {cell(new)} |" for path, line, old, new in survivors[:MAX_SURVIVORS]]
+        lines += [f"| `{path}:{line or '?'}` | {' | '.join(map(cell, excerpt(old, new)))} |" for path, line, old, new in survivors[:MAX_SURVIVORS]]
         lines += ["", f"{len(survivors) - MAX_SURVIVORS} more: rerun locally for the full list."] if len(survivors) > MAX_SURVIVORS else []
         lines += ["", "</details>"]
     return lines

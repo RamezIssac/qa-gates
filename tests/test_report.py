@@ -60,6 +60,9 @@ def test_mutation_section_caps_the_survivor_rows(monkeypatch):
     assert "| `a.py:2` | `x + 1` | `x - 1` |" in text and "a.py:4" not in text and "1 more: rerun locally" in text
     assert mutation_section([]) == ["No mutants on the changed lines."]
     assert report.cell("") == "_(nothing)_" and report.cell("a|`b`" + "x" * 200).endswith("...`")
+    old = 'return "[" + ", ".join(quote(value) for value in values) + "]"'
+    assert report.excerpt(old, old.replace('"[" +', '"[" -')) == ('return "[" + ", ".join(quote...', 'return "[" - ", ".join(quote...')
+    assert report.excerpt("x = 1", "x = 1 + 0") == ("x = 1", "x = 1 + 0") and report.excerpt("f(a, b)", "f(b)")[1] == "f(b)"
 
 
 def test_pytest_args_and_rerun_command():
