@@ -51,4 +51,4 @@ In the job summary. A fork gets a read-only token, so the report job cannot post
 
 ## My tests need Postgres. Does the report work?
 
-The report job has no database service. Point the test settings at SQLite for that job, or keep the database tests in the project's own CI and narrow the report with the `test-command` input.
+Yes. Name the containers in the `services` input and their settings in `env`, see [The pull request report](configuration.md#the-pull-request-report). Postgres, Meilisearch, Elasticsearch and OpenSearch all start this way.

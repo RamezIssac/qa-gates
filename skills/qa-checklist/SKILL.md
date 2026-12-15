@@ -85,9 +85,9 @@ Export the environment the tests need first (settings, secrets, database). `--te
 - **Each surviving mutant.** Read its diff and decide:
   - *Non-equivalent*: some input gives a different result. Write a test that passes on the original and fails on the mutant: apply the mutant by hand, watch the test fail, revert.
   - *Equivalent*: no input can tell the two apart. Mark the line `# pragma: no mutate`, name it in the PR text as `file:line` with one line of reason.
-- **Untested mutants** (budget ran out): raise `--mutation-minutes` or narrow `--test-command`, run again.
+- **Mutants not run** (budget ran out): raise `--mutation-minutes` or narrow `--test-command`, run again.
 
-Repeat until every survivor is killed or named equivalent. Record coverage and killed, survived, equivalent counts before and after; keep `qa-report.md` for step 5, then delete it and `.mutmut-cache`.
+Repeat until every survivor is killed or named equivalent. Record coverage and killed, survived, equivalent counts before and after; keep `qa-report.md` for step 5, then delete it.
 
 ## 5. proof
 

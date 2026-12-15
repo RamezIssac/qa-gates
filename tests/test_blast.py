@@ -192,22 +192,22 @@ def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo, monkey
     repo.write("setup.cfg", HEAD["setup.cfg"])
     repo.commit()
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
-    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
+    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")[:-2]  # without the commit footer
     assert code == 0 and lines[1:3] == ["## qa-gates report", ""] and re.fullmatch(r"Base `[0-9a-f]{12}`, tests: `.+`\.", lines[3])
     assert lines[4:7] == ["", "### Blast radius", ""] and lines[-2:] == ["- **medium** `setup.cfg:10` `rich` added", ""]
     repo.write("pyproject.toml", "[tool.qa-gates.blast-radius]\nlocale = 'x'\n")
     code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
-    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
+    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")[:-2]
     assert code == 0 and lines[5:] == ["### Blast radius", "", "Not computed, the error is in the job log.", ""]
     Path(repo.root, "pyproject.toml").unlink()
     with monkeypatch.context() as patched:
         patched.setattr("qa_gates.surface.diff", lambda base, roots: 1 / 0)
         code, _out = repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--output", "r.md")
-    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
+    lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")[:-2]
     assert code == 0 and lines[5:] == ["### Blast radius", "", "Not computed, the error is in the job log.", ""]
     repo.run("report", "--base", "main", "--no-coverage", "--no-mutation", "--no-blast-radius", "--public", "--output", "r.md")
     lines = Path(repo.root, "r.md").read_text(encoding="utf-8").split("\n")
-    assert "### Blast radius" not in lines and lines[4:7] == ["", "### Public API", ""] and lines[-1] == ""
+    assert "### Blast radius" not in lines and lines[4:7] == ["", "### Public API", ""] and lines[-2] == "---"
 
 
 def test_po_entries_skip_fuzzy_obsolete_and_untranslated_and_join_continuations():

@@ -1,5 +1,5 @@
 # Reusable workflow: the caller's .pre-commit-config.yaml on the lines a change touches, and one PR comment on the blast
-# radius, coverage, mutation testing and the public API. Call it with `uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1`.
+# radius, coverage, mutation testing, the public API and an optional add-on section. Call it with `uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1`.
 name: qa-gates
 
 on:
@@ -25,12 +25,20 @@ on:
         description: Changed-line coverage percentage the job fails below. Empty reports only.
         type: string
         default: ""
+      branch-coverage-min:
+        description: Changed-branch coverage percentage the job fails below. Empty reports only.
+        type: string
+        default: ""
+      exclude:
+        description: Comma-separated globs left out of coverage and mutation, on top of noxfile.py, fabfile.py and runtests.py.
+        type: string
+        default: ""
       mutation:
-        description: Mutation testing (mutmut) on the changed lines, reported in the PR comment.
+        description: Mutation testing (mutmut 3) on the changed lines, reported in the PR comment.
         type: boolean
         default: true
       mutation-minutes:
-        description: Time budget for mutation testing; the mutants it does not reach count as untested.
+        description: Time budget for mutation testing; the mutants it does not reach count as not run.
         type: string
         default: "30"
       public:
@@ -50,9 +58,21 @@ on:
         type: string
         default: ""
       advisory:
-        description: Report hook findings and coverage under coverage-min in the job summary and PR comment without failing the run.
+        description: Report hook findings and coverage under its minimums in the job summary and PR comment without failing the run.
         type: boolean
         default: false
+      services:
+        description: 'JSON object of service containers for the report job, in the jobs.<id>.services form. Default: none.'
+        type: string
+        default: "{}"
+      env:
+        description: Environment for the report job, one KEY=VALUE per line (settings module, server URLs).
+        type: string
+        default: ""
+      addon:
+        description: Shell command whose markdown stdout becomes its own section of the PR comment; QA_GATES_BASE holds the merge base.
+        type: string
+        default: ""
     secrets:
       QA_GATES_TOKEN:
         description: Optional token with read access to RamezIssac/qa-gates, for a caller that cannot read it anonymously.
@@ -143,6 +163,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    services: ${{ fromJSON(inputs.services) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,6 +181,17 @@ jobs:
           if [ -n "$TOKEN" ]; then
             git config --global url."https://x-access-token:${TOKEN}@github.com/RamezIssac/qa-gates".insteadOf "https://github.com/RamezIssac/qa-gates"
           fi
+
+      - name: Environment for the tests
+        if: inputs.env != ''
+        env:
+          LINES: ${{ inputs.env }}
+        run: |
+          while IFS= read -r line; do
+            [ -z "${line// }" ] && continue
+            [[ "$line" == *=* ]] || { echo "::error title=qa-gates env::expected KEY=VALUE, found: $line"; exit 1; }
+            echo "$line" >> "$GITHUB_ENV"
+          done <<< "$LINES"
 
       # The caller's .pre-commit-config.yaml pins the qa-gates revision; the report runs that same revision.
       - name: Install qa-gates at the revision the hooks use
@@ -182,8 +214,12 @@ jobs:
         id: report
         env:
           BASE_BRANCH: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           COVERAGE: ${{ inputs.coverage }}
           COVERAGE_MIN: ${{ inputs.coverage-min }}
+          BRANCH_COVERAGE_MIN: ${{ inputs.branch-coverage-min }}
+          EXCLUDE: ${{ inputs.exclude }}
+          ADDON: ${{ inputs.addon }}
           MUTATION: ${{ inputs.mutation }}
           MUTATION_MINUTES: ${{ inputs.mutation-minutes }}
           PUBLIC: ${{ inputs.public }}
@@ -198,8 +234,12 @@ jobs:
           [ "$PUBLIC" = true ] && args+=(--public)
           [ "$BLAST_RADIUS" = true ] || args+=(--no-blast-radius)
           [ -n "$COVERAGE_MIN" ] && args+=(--coverage-min "$COVERAGE_MIN")
+          [ -n "$BRANCH_COVERAGE_MIN" ] && args+=(--branch-coverage-min "$BRANCH_COVERAGE_MIN")
+          [ -n "$ADDON" ] && args+=(--addon "$ADDON")
           IFS=, read -ra roots <<< "$SRC"
           for root in "${roots[@]}"; do args+=(--src "$root"); done
+          IFS=, read -ra globs <<< "$EXCLUDE"
+          for glob in "${globs[@]}"; do args+=(--exclude "$glob"); done
           set +e
           "$RUNNER_TEMP/qa-gates/bin/qa-gates" report "${args[@]}"
           status=$?
@@ -207,7 +247,7 @@ jobs:
           [ -f "$RUNNER_TEMP/comment.md" ] || status=2
           echo "status=$status" >> "$GITHUB_OUTPUT"
           if [ "$ADVISORY" = true ] && [ "$status" != 2 ]; then
-            printf '\nAdvisory run: coverage under `coverage-min` is reported and does not fail the job.\n' >> "$RUNNER_TEMP/comment.md"
+            printf '\nAdvisory run: coverage under its minimums is reported and does not fail the job.\n' >> "$RUNNER_TEMP/comment.md"
           fi
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 
@@ -231,8 +271,8 @@ jobs:
             gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
           fi
 
-      - name: Changed-line coverage at or above coverage-min
-        if: steps.report.outputs.status != '0' && !(inputs.advisory && steps.report.outputs.status == '1' && inputs.coverage-min != '')
+      - name: Changed-line and branch coverage at or above their minimums
+        if: steps.report.outputs.status != '0' && !(inputs.advisory && steps.report.outputs.status == '1' && (inputs.coverage-min != '' || inputs.branch-coverage-min != ''))
         run: |
-          echo "qa-gates report exited with ${{ steps.report.outputs.status }} (1: changed-line coverage under coverage-min), see the job summary."
+          echo "qa-gates report exited with ${{ steps.report.outputs.status }} (1: coverage under coverage-min or branch-coverage-min), see the job summary."
           exit 1

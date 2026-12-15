@@ -3,7 +3,7 @@
 QA gates for Python repositories, in three parts:
 
 - **pre-commit hooks** that check docstrings, complexity, arguments, comments, private-name use and more on every commit;
-- a **reusable GitHub workflow** that runs the same hooks on each pull request and posts one comment on the blast radius, coverage, mutation testing and the public API;
+- a **reusable GitHub workflow** that runs the same hooks on each pull request and posts one comment on the blast radius, line and branch coverage, mutation testing (mutmut 3), the public API and a project's own add-on section;
 - the **`qa-checklist` agent skill** for the checks that need judgment, run by a coding agent before each push.
 
 By default a gate fails only on the lines a change adds or edits. Legacy code outside the change passes.
@@ -26,7 +26,7 @@ The full snippets are in [Getting started](docs/getting-started.md).
 | At most 5 positional arguments | Hotspots: complexity times recent commits |
 | Comment blocks of at most 2 lines | Dead code (opt-in) |
 | Private functions used from outside, private one-liners called once | Dependency check with deptry (opt-in) |
-| Docs pages: EN/AR twins in step; em dashes and prohibition wording when enabled | PR comment: blast radius, coverage, mutation testing, public API |
+| Docs pages: EN/AR twins in step; em dashes and prohibition wording when enabled | PR comment: blast radius, coverage, mutation testing, public API, add-on |
 | Opt-in: private names in a public repository, test patch targets, duplicate code | |
 
 Every hook and rule code is listed in the [Configuration reference](docs/configuration.md#hooks-and-rule-codes). Leave an id out of `hooks:` to opt out of it.
