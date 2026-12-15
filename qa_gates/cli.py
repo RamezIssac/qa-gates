@@ -1,6 +1,7 @@
 """The `qa-gates` command: one subcommand per check family, called by the hooks in .pre-commit-hooks.yaml."""
 
 import argparse
+import shlex
 import sys
 
 from . import callgraph, checklist, complexity, docs, extras, leaks, lint, patches, prose, report
@@ -80,13 +81,29 @@ def add_report_command(commands):
     pr.add_argument("--public", action="store_true", help="list the public names added, removed or changed")
     pr.add_argument("--no-blast-radius", dest="blast_radius", action="store_false", help="leave out the advisory blast radius")
     pr.add_argument("--src", action="append", help="source root, repeatable (default: the repository)")
+    pr.add_argument("--exclude", action="append", default=[], help=f"glob left out of coverage and mutation, repeatable, on top of {', '.join(report.EXCLUDE)}")
     pr.add_argument("--coverage-min", type=float, help="fail below this changed-line coverage percentage")
+    pr.add_argument("--branch-coverage-min", type=float, help="fail below this changed-branch coverage percentage")
     pr.add_argument("--mutation-minutes", type=float, default=30, help="stop mutation testing after this many minutes")
+    pr.add_argument("--addon", default="", help="shell command whose markdown stdout becomes a section of the comment")
+    pr.add_argument("--commit", default="", help="commit the footer names (default: HEAD)")
     pr.add_argument("--output", default="qa-report.md", help="markdown file to write")
     pr.set_defaults(handler=lambda args: report.run(
         args.base, test_command=args.test_command, coverage=args.coverage, mutation=args.mutation, public=args.public,
-        blast_radius=args.blast_radius, roots=args.src or ["."], minimum=args.coverage_min, minutes=args.mutation_minutes, output=args.output,
+        blast_radius=args.blast_radius, roots=args.src or ["."], minimum=args.coverage_min, branch_minimum=args.branch_coverage_min,
+        exclude=args.exclude, addon=args.addon, commit=args.commit, rerun=rerun_command(args.argv), minutes=args.mutation_minutes,
+        output=args.output,
     ))
+
+
+def rerun_command(argv):
+    """Return the `qa-gates report` command line of argv without --output and --commit, for the report's footer."""
+    kept, skip = [], False
+    for word in argv:
+        if not skip and word.split("=")[0] not in ("--output", "--commit"):
+            kept.append(word)
+        skip = word in ("--output", "--commit")
+    return shlex.join(["qa-gates", *kept])
 
 
 def add_checklist_commands(commands):
@@ -108,5 +125,7 @@ def add_checklist_commands(commands):
 
 def main(argv=None):
     """Run the subcommand named in argv and exit with its code."""
+    argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
+    args.argv = argv
     sys.exit(args.handler(args))

@@ -21,8 +21,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The reusable workflow's report job installs this extra: coverage and mutation testing on the changed lines.
-report = ["coverage==7.17.5", "mutmut[patch]==2.5.1"]
+# The reusable workflow's report job installs this extra; the report installs the same pins into the project's interpreter.
+report = ["coverage==7.17.5", "mutmut==3.8.1"]
 dev = ["qa-gates[report]", "pytest==9.2.0", "pyyaml==6.0.4"]
 
 [project.scripts]

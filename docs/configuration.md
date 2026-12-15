@@ -133,12 +133,32 @@ Note: keep the names file in your home directory and not in the repository, beca
 On a pull request the `report` job runs `qa-gates report` and posts one comment, updated in place on each push:
 
 - **Blast radius** (`blast-radius: true`, the default). The code and docs in the repository the change reaches, with a high, medium or low rating. Advisory, see [Blast radius](#blast-radius).
-- **Coverage.** The tests run with coverage in every Python process they start (coverage's `.pth` hook with `COVERAGE_PROCESS_START`). The comment gives changed-line coverage, total coverage, and per changed file the changed lines the tests run and the ones they miss. With `coverage-min` set, the job fails below it, after posting the comment (unless `advisory` is on).
-- **Mutation testing.** mutmut 2 mutates the lines the PR adds in source files (tests and migrations left out) and runs the tests against each mutant. The comment counts killed, survived, timeout and untested mutants, and lists each survivor with its `file:line` and diff. A survivor is a missing test, or an equivalent mutant to mark with `# pragma: no mutate` and a reason. After `mutation-minutes` it stops, restores the sources and counts the mutants it did not reach as untested. Advisory.
+- **Coverage.** The tests run with line and branch coverage in every Python process they start (coverage's `.pth` hook with `COVERAGE_PROCESS_START`). The comment gives changed-line and changed-branch coverage, total coverage, and per changed file the changed lines the tests run, the ones they miss and the changed-line branches taken. With `coverage-min` or `branch-coverage-min` set, the job fails below it, after posting the comment (unless `advisory` is on).
+- **Mutation testing.** mutmut 3 mutates the lines the PR adds in source files and runs the tests against each mutant, in a `mutants/` copy of the repository the report deletes afterwards. A pytest test command runs through mutmut's own runner, which runs only the tests that reach each mutant. Any other test command (`python runtests.py`, `manage.py test`) runs whole, once per mutant, after a check that it fails when every mutated function raises. The comment counts killed, survived, timeout, not run and other mutants, and lists up to 40 survivors with `file:line`, the original and the mutant; a mutant no test reaches counts as survived. A survivor is a missing test, or an equivalent mutant to mark with `# pragma: no mutate` and a reason. After `mutation-minutes` it stops and counts the mutants it did not reach as not run. The project's `[tool.mutmut]` settings apply (for example `process_isolation`), except the files to mutate and the pytest arguments, which come from the change and `test-command`. Advisory.
 - **Public API** (`public: true`). Public module-level names, classes and public methods that the PR adds, removes or re-signs. Public means no leading underscore and not imported; a literal `__all__` decides when the module has one. Test, migration and private modules are left out. Advisory.
+- **Add-on** (`addon`). The markdown a project command prints becomes its own section, cut at 20,000 characters. The command runs in the project's environment with `QA_GATES_BASE` set to the merge base; it brings its own heading. A non-zero exit becomes one line.
+
+Coverage and mutation leave out tests, migrations and the runner configuration files `noxfile.py`, `fabfile.py` and `runtests.py`; the `exclude` input adds globs, matched from the right of the path (`tasks.py`, `scripts/*.py`).
+The comment ends with the commit, the base and the command that reruns the report locally, and stays under GitHub's 65,536-character limit: a longer report is cut on a line end.
 
 The test command defaults to `python runtests.py` when the repository has one, `python -m pytest` when pytest is configured, `python manage.py test` for a Django project, and `python -m pytest` otherwise; `.venv/bin` comes first on `PATH`.
-The job's Python has no database service: a project whose tests need Postgres points its test settings at SQLite for this job, or keeps its own CI for the database tests.
+The report job starts the service containers the `services` input names, and `env` sets the environment the install, the tests and the add-on see:
+
+```yaml
+    with:
+      services: >-
+        {"postgres": {"image": "postgres:17", "env": {"POSTGRES_PASSWORD": "postgres"}, "ports": ["5432:5432"],
+         "options": "--health-cmd pg_isready --health-interval 5s --health-retries 10"},
+         "meilisearch": {"image": "getmeili/meilisearch:v1.60.1", "env": {"MEILI_MASTER_KEY": "test-master-key"}, "ports": ["7700:7700"]}}
+      env: |
+        DJANGO_SETTINGS_MODULE=tests.settings_services
+        POSTGRES_HOST=localhost
+        POSTGRES_PASSWORD=postgres
+        MEILI_URL=http://localhost:7700
+        MEILI_API_KEY=test-master-key
+```
+
+`services` takes the `jobs.<job_id>.services` mapping as JSON; the runner waits for each container's health check before the first step.
 A pull request from a fork gets a read-only token: its report stays in the job summary.
 
 Run the same report locally (needs the `report` extra):
@@ -148,7 +168,7 @@ pip install "qa-gates[report] @ git+https://github.com/RamezIssac/qa-gates@v1"
 qa-gates report --base origin/main --public --output report.md
 ```
 
-`--no-blast-radius`, `--no-coverage` and `--no-mutation` leave a section out.
+`--no-blast-radius`, `--no-coverage` and `--no-mutation` leave a section out; `--exclude`, `--branch-coverage-min` and `--addon` match the workflow inputs. The report installs its pinned coverage and mutmut into the project's `.venv` when that has other versions.
 
 ## Blast radius
 
@@ -200,13 +220,18 @@ The section covers the repository under review. Which other projects and deploym
 | `install` | empty | Shell command that installs the project and its test requirements into `.venv`, for `deptry` and the report |
 | `coverage` | `true` | Changed-line and total coverage in the PR comment |
 | `coverage-min` | empty | Changed-line coverage percentage the job fails below; empty reports only |
+| `branch-coverage-min` | empty | Changed-branch coverage percentage the job fails below; empty reports only |
+| `exclude` | empty | Comma-separated globs left out of coverage and mutation, on top of `noxfile.py`, `fabfile.py` and `runtests.py` |
 | `mutation` | `true` | Mutation testing on the changed lines in the PR comment |
 | `mutation-minutes` | `30` | Time budget for mutation testing; the mutants it does not reach count as untested. The job stops at 60 minutes |
 | `public` | `false` | Public API added, removed or re-signed, in the PR comment |
 | `blast-radius` | `true` | Advisory [blast radius](#blast-radius) in the PR comment; the job passes whatever it finds |
 | `src` | empty | Comma-separated source roots for coverage, mutation and the public API; empty is the repository |
 | `test-command` | detected | Shell command that runs the tests, see [The pull request report](#the-pull-request-report) |
-| `advisory` | `false` | Report hook findings and coverage under `coverage-min` in the job summary and PR comment without failing the run; pre-commit and report errors still fail |
+| `advisory` | `false` | Report hook findings and coverage under `coverage-min` or `branch-coverage-min` in the job summary and PR comment without failing the run; pre-commit and report errors still fail |
+| `services` | `{}` | Service containers for the report job, the `jobs.<job_id>.services` mapping as JSON |
+| `env` | empty | Environment for the report job, one `KEY=VALUE` per line |
+| `addon` | empty | Shell command whose markdown stdout becomes its own section of the PR comment, see [The pull request report](#the-pull-request-report) |
 | secret `QA_GATES_TOKEN` | none | Optional token with read access to qa-gates, for a caller that cannot read it anonymously |
 | secret `QA_PRIVATE_NAMES` | none | The `name-leak` deny list, comma separated (a variable of that name also works) |
 
@@ -241,8 +266,8 @@ jobs:
 | Test patch allowlist | opt-in per repository |
 | Duplicate and dead code | opt-in |
 | Dependency check (deptry) | opt-in, advisory, run with the project installed |
-| Coverage | changed-line and total coverage in the PR comment; `coverage-min` gates when set |
-| Mutation testing | mutmut 2 on the lines the PR adds, advisory PR comment |
+| Coverage | changed-line, changed-branch and total coverage in the PR comment; `coverage-min` and `branch-coverage-min` gate when set |
+| Mutation testing | mutmut 3 on the lines the PR adds, advisory PR comment; pytest through mutmut's runner, other test commands once per mutant |
 | Public API surface | opt-in advisory PR comment: names added, removed, re-signed |
 | Blast radius | advisory PR comment, on by default: in-repository code and docs facts with a high, medium or low rating |
 | Private names | opt-in gate for public repositories; the deny list lives outside qa-gates |
