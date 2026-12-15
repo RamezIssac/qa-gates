@@ -101,7 +101,7 @@ def test_report_runs_the_suite_under_coverage_and_mutmut(repo):
     code, _out = repo.run(*argv, "--addon", "echo '## Add-on' && echo base $QA_GATES_BASE")
     text = Path(repo.root, "r.md").read_text(encoding="utf-8")
     base = repo.git("rev-parse", "main").strip()
-    assert code == 1 and text.startswith("<!-- qa-gates report -->")
+    assert code == 1 and text.startswith("<!-- qa-gates report -->") and "The tests exited" not in text
     assert "Changed lines **75.0%** (6 of 8), changed branches **75.0%** (3 of 4)" in text and "Below the 90% minimum for changed lines" in text
     assert "| `pkg/calc.py` | 6 of 8 | 9, 14 | 3 of 4 |" in text and "noxfile.py" not in text
     assert "mutants on the changed lines:" in text and "| `pkg/calc.py:14` | `return x + 1` | `return x - 1` |" in text
@@ -156,9 +156,11 @@ def test_coverage_follows_forked_workers(repo):
 
 
 def test_coverage_edges_branch_sources_and_floors():
-    measured = {"executed_lines": [3, 4, 6], "missing_lines": [5], "executed_branches": [[3, 4], [2, 6]], "missing_branches": [[3, 5]]}
-    rows = report.changed_coverage({"files": {"a.py": measured}}, {"a.py": {3, 4, 5}}, ["a.py"])
-    assert rows == [("a.py", {3, 4, 5}, {5}, {(3, 4), (3, 5)}, {(3, 5)})]
+    measured = {"executed_lines": [3, 4, 6], "missing_lines": [5], "executed_branches": [[3, 4], [2, 4]], "missing_branches": [[3, 5]]}
+    files = {"a.py": measured, "b.py": {"executed_lines": [1], "missing_lines": []}}
+    rows = report.changed_coverage({"files": files}, {"a.py": {3, 4, 5}, "b.py": {1}}, ["a.py", "b.py"])
+    assert rows == [("a.py", {3, 4, 5}, {5}, {(3, 4), (3, 5)}, {(3, 5)}), ("b.py", {1}, set(), set(), set())]
+    assert report.ratio(0, 0) == "**100.0%** (0 of 0)"
     data = {"totals": {"covered_lines": 1, "num_statements": 2}}
     lines, below = coverage_section(data, [("a.py", {1, 2}, {2}, set(), set()), ("b.py", set(), set(), set(), set())], 50.4)
     assert lines[2].startswith("Changed lines **50.0%** (1 of 2); total") and below and "b.py" not in "\n".join(lines)
