@@ -153,3 +153,57 @@ def test_coverage_follows_forked_workers(repo):
     repo.commit()
     repo.run("report", "--base", "main", "--test-command", f"{sys.executable} run.py", "--no-mutation", "--output", "r.md")
     assert "| `pkg/work.py` | 2 of 2 |  |  |" in Path(repo.root, "r.md").read_text(encoding="utf-8")
+
+
+def test_coverage_edges_branch_sources_and_floors():
+    measured = {"executed_lines": [3, 4, 6], "missing_lines": [5], "executed_branches": [[3, 4], [2, 6]], "missing_branches": [[3, 5]]}
+    rows = report.changed_coverage({"files": {"a.py": measured}}, {"a.py": {3, 4, 5}}, ["a.py"])
+    assert rows == [("a.py", {3, 4, 5}, {5}, {(3, 4), (3, 5)}, {(3, 5)})]
+    data = {"totals": {"covered_lines": 1, "num_statements": 2}}
+    lines, below = coverage_section(data, [("a.py", {1, 2}, {2}, set(), set()), ("b.py", set(), set(), set(), set())], 50.4)
+    assert lines[2].startswith("Changed lines **50.0%** (1 of 2); total") and below and "b.py" not in "\n".join(lines)
+    assert coverage_section(data, [("a.py", {1, 2}, {2}, set(), set())], None, 99)[1] is False
+    assert coverage_section(None, [], None, None)[1] is False
+
+
+def test_cut_boundaries_and_trimming(repo, monkeypatch):
+    repo.write("a.py", "x = 1\n")
+    repo.commit()
+    assert pytest_args("python -m pytest") == [] and report.cell("a|`b`") == "`a\\|'b'`" and report.cell("x" * 150) == f"`{'x' * 150}`"
+    assert report.excerpt("x" * 40, "x" * 41) == ("..." + "x" * 16, "..." + "x" * 17)
+    monkeypatch.setattr(report, "MAX_ADDON", 10)
+    assert report.addon_part("printf 0123456789", "abc") == ["0123456789", ""]
+    assert report.addon_part("printf 'a\\nb\\nccccccccc'", "abc")[0].startswith("a\nb\n\nCut at 10 characters")
+    monkeypatch.setattr(report, "MAX_COMMENT", 10)
+    report.write_report("r.md", ["0123456789"])
+    assert Path("r.md").read_text(encoding="utf-8") == "0123456789"
+    report.write_report("r.md", ["a", "b", "c" * 20])
+    assert Path("r.md").read_text(encoding="utf-8").startswith("a\nb\n\nCut at GitHub's")
+    monkeypatch.setattr(report, "MAX_SURVIVORS", 1)
+    assert "more: rerun" not in "\n".join(mutation_section([{"path": "a.py", "status": "survived", "line": 1, "original": "a", "mutant": "b"}]))
+
+
+def test_mutation_part_reads_the_driver_outcome(monkeypatch):
+    checked, unchecked = {"status": "killed", "path": "a.py"}, {"status": "not checked", "path": "a.py"}
+    outcomes = {"error": (1, [unchecked]), "partial": (1, [checked, unchecked]), "stopped": (None, [checked]), "done": (0, [checked])}
+    texts = {}
+    for name, outcome in outcomes.items():
+        monkeypatch.setattr(report, "mutate", lambda spec, minutes, outcome=outcome: outcome)
+        monkeypatch.setattr(report, "mutation_spec", lambda lines, files, command: {})
+        texts[name] = "\n".join(report.mutation_part({"a.py": {1}}, ["a.py"], "true", 1))
+    assert "mutmut stopped with an error" in texts["error"] and "mutmut stopped" not in texts["partial"]
+    assert "Stopped at the 1-minute budget" in texts["stopped"] and "Stopped at" not in texts["done"] + texts["partial"]
+
+
+def test_failing_silent_and_branch_floored_test_commands(repo):
+    feature_branch(repo)
+    code, _out = repo.run("report", "--base", "main", "--test-command", "exit 3", "--output", "r.md")
+    text = Path(repo.root, "r.md").read_text(encoding="utf-8")
+    assert code == 0 and "The tests exited with code 3" in text and "Skipped: the tests fail without mutations." in text
+    assert "No coverage data, see the job log." in text
+    argv = ["--base", "main", "--test-command", f"{sys.executable} run_tests.py", "--no-mutation", "--output", "r.md"]
+    assert repo.run("report", *argv, "--branch-coverage-min", "80")[0] == 1
+    text = Path(repo.root, "r.md").read_text(encoding="utf-8")
+    assert "Below the 80% minimum for changed branches." in text
+    repo.run("report", *argv, "--exclude", "calc.py")
+    assert "Changed lines: no executable source lines changed" in Path(repo.root, "r.md").read_text(encoding="utf-8")

@@ -115,8 +115,8 @@ def spans(numbers):
 
 
 def ratio(part, whole):
-    """Render part of whole as `**50.0%** (1 of 2)`."""
-    return f"**{100 * part / whole:.1f}%** ({part} of {whole})"
+    """Render part of whole as `**50.0%** (1 of 2)`; nothing to measure is 100%, as coverage.py reports it."""
+    return f"**{100 * part / whole if whole else 100:.1f}%** ({part} of {whole})"
 
 
 def coverage_section(data, rows, minimum=None, branch_minimum=None):
