@@ -87,8 +87,9 @@ def run(spec):
         return run_command(cli, spec["command"])
     try:
         cli.cli(["run"], standalone_mode=False)
-    except SystemExit as stop:  # mutmut exits 1 when no test reaches a mutant; the results decide
+    except SystemExit as stop:  # also 1 when no test reaches a mutant; the report reads the results
         print(f"qa-gates mutation: mutmut exited {stop.code}", flush=True)
+        return stop.code if isinstance(stop.code, int) else 1
     return 0
 
 

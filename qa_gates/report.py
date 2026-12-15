@@ -77,7 +77,7 @@ def ensure(python, env, package, check):
 def measure(command, roots, exclude, workdir):
     """Run the tests with line and branch coverage in every Python process they start; return (exit code, coverage JSON or None)."""
     rcfile, data_file, report_file = Path(workdir, "coveragerc"), Path(workdir, ".coverage"), Path(workdir, "coverage.json")
-    sources, omit = "\n    ".join(roots), "\n    ".join([*OMIT, *(f"*/{glob}" for glob in exclude)])
+    sources, omit = "\n    ".join(str(Path(root).absolute()) for root in roots), "\n    ".join([*OMIT, *(f"*/{glob}" for glob in exclude)])
     settings = f"branch = true\nparallel = true\nconcurrency = multiprocessing,thread\nrelative_files = true\ndata_file = {data_file}\n"
     rcfile.write_text(f"[run]\n{settings}source =\n    {sources}\nomit =\n    {omit}\n", encoding="utf-8")
     python, env = test_environment()
@@ -172,6 +172,7 @@ def stop(process):
 def mutate(spec, minutes):
     """Run mutmut 3 through the driver in the test interpreter for at most minutes; return (exit code or None when stopped, mutants)."""
     python, env = test_environment()
+    env.pop("MUTANT_UNDER_TEST", None)  # a report run inside another mutmut run starts clean
     version = importlib.metadata.version("mutmut")
     ensure(python, env, "mutmut", f"import importlib.metadata as m, sys; sys.exit(m.version('mutmut') != {version!r})")
     shutil.rmtree("mutants", ignore_errors=True)
@@ -234,7 +235,7 @@ def mutation_part(lines, files, command, minutes):
     changed = sum(len(lines[path]) for path in files)
     print(f"qa-gates report: mutating {changed} changed lines in {len(files)} files, at most {minutes:g} minutes", flush=True)
     code, found = mutate(mutation_spec(lines, files, command), minutes)
-    if code not in (0, None) or found is None:
+    if found is None or (code not in (0, None) and found and all(mutant["status"] == "not checked" for mutant in found)):
         return [*heading, "mutmut stopped with an error, see the job log.", ""]
     print(f"qa-gates report: {len(found)} mutants on the changed lines", flush=True)
     stopped = [f"Stopped at the {minutes:g}-minute budget: the mutants it did not reach count as not run.", ""] if code is None else []
