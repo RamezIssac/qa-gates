@@ -38,7 +38,7 @@ on:
         type: boolean
         default: true
       mutation-minutes:
-        description: Time budget for mutation testing; the mutants it does not reach count as untested.
+        description: Time budget for mutation testing; the mutants it does not reach count as not run.
         type: string
         default: "30"
       public:
@@ -228,14 +228,14 @@ jobs:
           TEST_COMMAND: ${{ inputs.test-command }}
           ADVISORY: ${{ inputs.advisory }}
         run: |
-          args=(--base "origin/$BASE_BRANCH" --output "$RUNNER_TEMP/comment.md" --test-command "$TEST_COMMAND" --mutation-minutes "$MUTATION_MINUTES"
-                --commit "$HEAD_SHA" --addon "$ADDON")
+          args=(--base "origin/$BASE_BRANCH" --output "$RUNNER_TEMP/comment.md" --test-command "$TEST_COMMAND" --mutation-minutes "$MUTATION_MINUTES")
           [ "$COVERAGE" = true ] || args+=(--no-coverage)
           [ "$MUTATION" = true ] || args+=(--no-mutation)
           [ "$PUBLIC" = true ] && args+=(--public)
           [ "$BLAST_RADIUS" = true ] || args+=(--no-blast-radius)
           [ -n "$COVERAGE_MIN" ] && args+=(--coverage-min "$COVERAGE_MIN")
           [ -n "$BRANCH_COVERAGE_MIN" ] && args+=(--branch-coverage-min "$BRANCH_COVERAGE_MIN")
+          [ -n "$ADDON" ] && args+=(--addon "$ADDON")
           IFS=, read -ra roots <<< "$SRC"
           for root in "${roots[@]}"; do args+=(--src "$root"); done
           IFS=, read -ra globs <<< "$EXCLUDE"

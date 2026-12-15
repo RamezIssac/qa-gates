@@ -223,7 +223,7 @@ The section covers the repository under review. Which other projects and deploym
 | `branch-coverage-min` | empty | Changed-branch coverage percentage the job fails below; empty reports only |
 | `exclude` | empty | Comma-separated globs left out of coverage and mutation, on top of `noxfile.py`, `fabfile.py` and `runtests.py` |
 | `mutation` | `true` | Mutation testing on the changed lines in the PR comment |
-| `mutation-minutes` | `30` | Time budget for mutation testing; the mutants it does not reach count as untested. The job stops at 60 minutes |
+| `mutation-minutes` | `30` | Time budget for mutation testing; the mutants it does not reach count as not run. The job stops at 60 minutes |
 | `public` | `false` | Public API added, removed or re-signed, in the PR comment |
 | `blast-radius` | `true` | Advisory [blast radius](#blast-radius) in the PR comment; the job passes whatever it finds |
 | `src` | empty | Comma-separated source roots for coverage, mutation and the public API; empty is the repository |

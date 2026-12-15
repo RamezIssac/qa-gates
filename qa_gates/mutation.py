@@ -50,6 +50,9 @@ def run_tests(command, name, timeout=None):
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
         return TIMEOUT
+    except BaseException:  # the report's budget stop: the suite goes down with the driver
+        os.killpg(process.pid, signal.SIGKILL)
+        raise
 
 
 def run_command(cli, command):

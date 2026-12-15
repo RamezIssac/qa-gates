@@ -285,7 +285,7 @@ def write_report(output, parts):
 
 
 def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False, blast_radius=True, roots=(".",), minimum=None,  # pragma: no mutate
-        branch_minimum=None, exclude=(), addon="", commit="", rerun="", minutes=30, output="qa-report.md"):
+        branch_minimum=None, exclude=(), addon="", rerun="", minutes=30, output="qa-report.md"):
     """Write the report on the change since the merge base of base_ref and HEAD; 1 when a coverage minimum is not met.
 
     The blast radius and public API are read first, and each finished part is on disk before mutation starts.
@@ -296,7 +296,7 @@ def run(base_ref, *, test_command="", coverage=True, mutation=True, public=False
     names = surface.diff(base, list(roots)) if public else None
     radius = blast_part(base, names, roots) if blast_radius else []
     parts, below, tests_failed = [MARKER, "## qa-gates report", "", f"Base `{base[:12]}`, tests: `{command}`.", "", *radius], False, False
-    commit = commit or git("rev-parse", "HEAD").decode().strip()
+    commit = os.environ.get("HEAD_SHA") or git("rev-parse", "HEAD").decode().strip()  # CI checks out a merge commit
     tail = [*([*surface.section(names), ""] if public else []), *(addon_part(addon, base) if addon else [])]
     tail += ["---", f"<sub>Commit `{commit[:7]}` against `{base_ref}` (merge base `{base[:7]}`). Rerun locally: `{rerun or f'qa-gates report --base {base_ref}'}`.</sub>"]
     if coverage:

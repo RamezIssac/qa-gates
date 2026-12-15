@@ -69,7 +69,7 @@ def test_pytest_args_and_rerun_command():
     assert pytest_args("python -m pytest -q --ds tests.settings") == ["-q", "--ds", "tests.settings"]
     assert pytest_args(".venv/bin/pytest tests") == ["tests"] and pytest_args("python runtests.py") is None
     assert pytest_args("python -m nox") is None and pytest_args("pytest") == []
-    argv = ["report", "--base", "origin/main", "--output", "/tmp/c.md", "--commit=abc", "--test-command", "python -m pytest -q"]
+    argv = ["report", "--base", "origin/main", "--output", "/tmp/c.md", "--output=x.md", "--test-command", "python -m pytest -q"]
     assert rerun_command(argv) == "qa-gates report --base origin/main --test-command 'python -m pytest -q'"
 
 

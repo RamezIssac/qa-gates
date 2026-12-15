@@ -86,23 +86,22 @@ def add_report_command(commands):
     pr.add_argument("--branch-coverage-min", type=float, help="fail below this changed-branch coverage percentage")
     pr.add_argument("--mutation-minutes", type=float, default=30, help="stop mutation testing after this many minutes")
     pr.add_argument("--addon", default="", help="shell command whose markdown stdout becomes a section of the comment")
-    pr.add_argument("--commit", default="", help="commit the footer names (default: HEAD)")
     pr.add_argument("--output", default="qa-report.md", help="markdown file to write")
     pr.set_defaults(handler=lambda args: report.run(
         args.base, test_command=args.test_command, coverage=args.coverage, mutation=args.mutation, public=args.public,
         blast_radius=args.blast_radius, roots=args.src or ["."], minimum=args.coverage_min, branch_minimum=args.branch_coverage_min,
-        exclude=args.exclude, addon=args.addon, commit=args.commit, rerun=rerun_command(args.argv), minutes=args.mutation_minutes,
+        exclude=args.exclude, addon=args.addon, rerun=rerun_command(args.argv), minutes=args.mutation_minutes,
         output=args.output,
     ))
 
 
 def rerun_command(argv):
-    """Return the `qa-gates report` command line of argv without --output and --commit, for the report's footer."""
+    """Return the `qa-gates report` command line of argv without --output, for the report's footer."""
     kept, skip = [], False
     for word in argv:
-        if not skip and word.split("=")[0] not in ("--output", "--commit"):
+        if not skip and word.split("=")[0] != "--output":
             kept.append(word)
-        skip = word in ("--output", "--commit")
+        skip = word == "--output"
     return shlex.join(["qa-gates", *kept])
 
 
