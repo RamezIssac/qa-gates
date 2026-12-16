@@ -148,9 +148,9 @@ def test_docs_templates_go_under_docs(repo):
 LEVEL_GROUPS = {
     10: (
         "high", "default value changed (1), public name removed (1), migration that edits history or alters data (1), dependency floor raised (1), "
-        "requirement or extra removed (1), deleted template still referenced (1), changed code with callers or subclasses (1), changed template (1), "
+        "requirement or extra removed (1), deleted template still referenced (1), changed code with callers or subclasses (1), "
         "docs page deleted or renamed (1), label removed while pages refer to it (1), deleted file a page still includes (1), translated message gone from the source (1)",
-        ["default", "api-removed", "migration-risky", "floor-raised", "requirement-removed", "template-gone", "reach", "template"],
+        ["default", "api-removed", "migration-risky", "floor-raised", "requirement-removed", "template-gone", "reach"],
         ["page-gone", "label-dangling", "include-gone", "translation-lost"],
     ),
     1: (
@@ -182,6 +182,11 @@ def test_rating_takes_the_highest_level_and_names_its_grounds():
     assert lines[6:] == ["**Code**", "", "- **high** `setup.cfg:3` django", "", "**Docs**", "", "- **low** t", "- **low** `b.rst` added"]
     assert [Fact("reach", "", reach=count).level for count in (0, 1, 9, 10)] == ["low", "medium", "medium", "high"] and Fact("reach", "").level == "low"
     assert blast.render([]) == ["### Blast radius", "", "**Low.** The change reaches nothing else in the repository."]
+
+
+def test_a_changed_template_rates_at_most_medium():
+    assert [Fact("template", "", reach=count).level for count in (0, 1, 9, 10, 25)] == ["low", "medium", "medium", "medium", "medium"]
+    assert Fact("template-gone", "", reach=0).level == "high"
 
 
 def test_report_puts_the_blast_radius_first_and_survives_its_errors(repo, monkeypatch):

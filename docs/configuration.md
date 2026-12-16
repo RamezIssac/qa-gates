@@ -205,8 +205,8 @@ The rating rule, held in `qa_gates/blast.py` as the `KINDS` table:
 
 | Level | Facts |
 |---|---|
-| high | a default value changed; a public name removed; a migration edited, deleted or holding `RemoveField`, `DeleteModel`, `RenameField`, `RenameModel`, `AlterField`, `RunSQL` or `RunPython`; a dependency floor raised; a requirement or extra removed; a deleted template still referenced; a docs page deleted or renamed; a label removed while pages refer to it; a deleted file a page still includes; a translated message gone from the source; changed code or a changed template reaching 10 or more places outside tests |
-| medium | changed code or a changed template reaching 1 to 9 places outside tests; a public name re-signed; a new migration; a requirement or extra added or re-bounded; a label removed; a toctree entry removed; a section moved to another page; a changed file a page includes; a Sphinx config change |
+| high | a default value changed; a public name removed; a migration edited, deleted or holding `RemoveField`, `DeleteModel`, `RenameField`, `RenameModel`, `AlterField`, `RunSQL` or `RunPython`; a dependency floor raised; a requirement or extra removed; a deleted template still referenced; a docs page deleted or renamed; a label removed while pages refer to it; a deleted file a page still includes; a translated message gone from the source; changed code reaching 10 or more places outside tests |
+| medium | changed code reaching 1 to 9 places outside tests; a changed or added template reaching 1 or more places outside tests; a public name re-signed; a new migration; a requirement or extra added or re-bounded; a label removed; a toctree entry removed; a section moved to another page; a changed file a page includes; a Sphinx config change |
 | low | a public name added; a docs page added; a toctree entry added; a new include of an unchanged file; changed code or a changed template reaching only tests |
 
 The section covers the repository under review. Which other projects and deployments pick the change up is outside its reach.
