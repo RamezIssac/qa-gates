@@ -18,7 +18,8 @@ REACH_HIGH = 10
 SHOWN = 3
 RULE = "https://github.com/RamezIssac/qa-gates/blob/main/docs/configuration.md#blast-radius"
 TEST_FILE = re.compile(r"^(test_.*|.*_tests?|conftest)\.py$")
-# kind: (group, label in the rating line, level); None takes the level from the places outside tests the fact reaches.
+# kind: (group, label in the rating line, level); None takes the level from the places outside tests the fact reaches,
+# high for changed code only.
 KINDS = {
     "default": ("Code", "default value changed", "high"),
     "api-removed": ("Code", "public name removed", "high"),
@@ -57,9 +58,9 @@ class Fact(NamedTuple):
 
     @property
     def level(self):
-        """The kind's level; for reach kinds high from REACH_HIGH places outside tests, medium from one, else low."""
+        """The kind's level; for reach kinds medium from one place outside tests, else low, and changed code high from REACH_HIGH."""
         fixed = KINDS[self.kind][2]
-        return fixed or ("high" if self.reach >= REACH_HIGH else "medium" if self.reach > 0 else "low")
+        return fixed or ("high" if self.kind == "reach" and self.reach >= REACH_HIGH else "medium" if self.reach > 0 else "low")
 
 
 @dataclass
