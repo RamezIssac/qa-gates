@@ -1,0 +1,43 @@
+# Scratch self-test of the QA_SSH_KEY secret; removed after the run.
+name: qa-ssh-key-selftest
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  with-key:
+    uses: ./.github/workflows/qa.yml
+    secrets:
+      QA_SSH_KEY: ${{ secrets.QA_SSH_KEY_SELFTEST }}
+    permissions: {contents: read, pull-requests: write}
+    with:
+      install: .github/selftest/probe.sh during
+      coverage: false
+      mutation: false
+      addon: .github/selftest/probe.sh after
+  without-key:
+    uses: ./.github/workflows/qa.yml
+    permissions: {contents: read, pull-requests: write}
+    with:
+      install: .github/selftest/probe.sh no-key
+      coverage: false
+      mutation: false
+      blast-radius: false
+      public: true
+  unset-only:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install step that only unsets the key, for comparison
+        env:
+          INSTALL: .github/selftest/probe.sh during
+          SSH_KEY: ${{ secrets.QA_SSH_KEY_SELFTEST }}
+        run: |
+          if [ -n "$SSH_KEY" ]; then
+            eval "$(ssh-agent -s)" > /dev/null
+            trap 'ssh-agent -k > /dev/null' EXIT
+            ssh-add -q - <<< "$SSH_KEY"
+          fi
+          unset SSH_KEY
+          bash -c "$INSTALL" || echo "probe found the key (expected for this variant)"

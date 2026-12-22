@@ -1,0 +1,13 @@
+repos:
+  - repo: https://github.com/RamezIssac/qa-gates
+    rev: v1.1.0
+    hooks: []
+  - repo: local
+    hooks:
+      - id: selftest-after-install
+        name: QA_SSH_KEY gone after the install step
+        entry: .github/selftest/probe.sh after
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
