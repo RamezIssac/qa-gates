@@ -77,6 +77,9 @@ on:
       QA_GATES_TOKEN:
         description: Optional token with read access to RamezIssac/qa-gates, for a caller that cannot read it anonymously.
         required: false
+      QA_SSH_KEY:
+        description: Optional SSH private key the install command reads private dependencies with, loaded into ssh-agent for that step only.
+        required: false
       QA_PRIVATE_NAMES:
         description: Comma-separated private project, client and server names for the name-leak hook.
         required: false
@@ -106,7 +109,8 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-py${{ inputs.python-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
-      - name: Read access to the hook repository with QA_GATES_TOKEN
+      - &qa-gates-token
+        name: Read access to the hook repository with QA_GATES_TOKEN
         env:
           TOKEN: ${{ secrets.QA_GATES_TOKEN }}
         run: |
@@ -117,11 +121,20 @@ jobs:
       - name: Install pre-commit
         run: python -m pip install "pre-commit==$PRE_COMMIT_VERSION"
 
-      - name: Install the project
+      # QA_SSH_KEY reaches ssh-agent only; exec leaves no process holding it in its environment.
+      - &install-project
+        name: Install the project
         if: inputs.install != ''
         env:
           INSTALL: ${{ inputs.install }}
-        run: bash -c "$INSTALL"
+          QA_SSH_KEY: ${{ secrets.QA_SSH_KEY }}
+        run: |
+          key=$QA_SSH_KEY
+          unset QA_SSH_KEY
+          [ -n "$key" ] || exec bash -c "$INSTALL"
+          eval "$(ssh-agent -s)" > /dev/null
+          printf '%s\n' "$key" | ssh-add -q - || { ssh-agent -k > /dev/null; exit 1; }
+          exec bash -c 'trap "ssh-agent -k > /dev/null" EXIT; bash -c "$INSTALL"'
 
       - name: Run the hooks on the change
         env:
@@ -174,13 +187,7 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
 
-      - name: Read access to the hook repository with QA_GATES_TOKEN
-        env:
-          TOKEN: ${{ secrets.QA_GATES_TOKEN }}
-        run: |
-          if [ -n "$TOKEN" ]; then
-            git config --global url."https://x-access-token:${TOKEN}@github.com/RamezIssac/qa-gates".insteadOf "https://github.com/RamezIssac/qa-gates"
-          fi
+      - *qa-gates-token
 
       - name: Environment for the tests
         if: inputs.env != ''
@@ -204,11 +211,7 @@ jobs:
           print(next(r["rev"] for r in repos if r["repo"].rstrip("/").removesuffix(".git").endswith("/qa-gates")))')
           "$RUNNER_TEMP/qa-gates/bin/pip" install -q "qa-gates[report] @ git+https://github.com/RamezIssac/qa-gates@$rev"
 
-      - name: Install the project
-        if: inputs.install != ''
-        env:
-          INSTALL: ${{ inputs.install }}
-        run: bash -c "$INSTALL"
+      - *install-project
 
       - name: Blast radius, coverage, mutation testing and public API of the change
         id: report
