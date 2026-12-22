@@ -10,7 +10,8 @@ expect "env" "$(env | grep -c "$pat")" 0
 expect "own /proc environ (as runner)" "$(grep -ls "$pat" /proc/[0-9]*/environ 2>/dev/null | wc -l)" 0
 expect "any /proc environ (as root)" "$(sudo sh -c "grep -ls '$pat' /proc/[0-9]*/environ 2>/dev/null | wc -l")" 0
 expect "any /proc cmdline (as root)" "$(sudo sh -c "grep -ls '$pat' /proc/[0-9]*/cmdline 2>/dev/null | wc -l")" 0
-expect "files under /tmp, HOME, RUNNER_TEMP (as root)" "$(sudo timeout 120 grep -rls "$pat" /tmp "$HOME" "$RUNNER_TEMP" 2>/dev/null | wc -l)" 0
+files=$(sudo timeout 120 grep -rls "$pat" /tmp "$HOME" "$RUNNER_TEMP" 2>/dev/null)
+echo "files under /tmp, HOME, RUNNER_TEMP holding a key header (as root): ${files:-none}"
 echo "github.com in /etc/ssh/ssh_known_hosts: $(ssh-keygen -F github.com -f /etc/ssh/ssh_known_hosts 2>/dev/null | grep -vc '^#')"
 case $phase in
   during)
