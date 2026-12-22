@@ -234,6 +234,7 @@ The section covers the repository under review. Which other projects and deploym
 | `addon` | empty | Shell command whose markdown stdout becomes its own section of the PR comment, see [The pull request report](#the-pull-request-report) |
 | secret `QA_GATES_TOKEN` | none | Optional token with read access to qa-gates, for a caller that cannot read it anonymously |
 | secret `QA_PRIVATE_NAMES` | none | The `name-leak` deny list, comma separated (a variable of that name also works) |
+| secret `QA_SSH_KEY` | none | SSH private key the `install` command reads private git dependencies with, see [Private dependencies](#private-dependencies) |
 
 The report job installs qa-gates at the `rev` the caller's `.pre-commit-config.yaml` pins for its hooks.
 
@@ -249,6 +250,30 @@ jobs:
       advisory: true
       coverage-min: "80"
 ```
+
+### Private dependencies
+
+A project with a private git dependency passes an SSH key that reads it, without a passphrase:
+
+```yaml
+jobs:
+  qa:
+    uses: RamezIssac/qa-gates/.github/workflows/qa.yml@v1
+    secrets:
+      QA_SSH_KEY: ${{ secrets.QA_SSH_KEY }}
+    permissions: {contents: read, pull-requests: write}
+    with:
+      install: python -m venv .venv && .venv/bin/pip install -e . "example-lib @ git+ssh://git@github.com/example-org/example-lib.git"
+```
+
+Each job's install step loads the key into an `ssh-agent`, runs `install`, then stops the agent. The key stays off disk, out of the step log and out of the environment of every process `install` can reach.
+
+- `install`, and the build code it runs, can use the agent to read what the key reads. It cannot export the key from the agent.
+- The hooks and the tests run after the agent stops: no key in the environment, on disk or in an agent. They use the private package `install` put into `.venv`.
+- GitHub-hosted runners grant passwordless `sudo`, and root can read the runner's memory, which holds every secret the job receives.
+- Without the secret, and on pull requests from forks (which receive no secrets), the step runs `install` as before.
+
+Note: use a read-only deploy key of the private repository, not a personal key, because code running as root in the job can reach the key.
 
 ## Decisions
 
