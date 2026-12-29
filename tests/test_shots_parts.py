@@ -249,3 +249,52 @@ def test_without_the_extra_it_says_what_to_install(monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "playwright", None)
     assert shots.run("main") == 2
     assert capsys.readouterr().err.strip() == shots.INSTALL
+
+
+def test_shots_list_boundaries():
+    """Width 200 passes and 199 stops; the serve command, a blast-radius table and a named links entry are read as written."""
+    assert config.parse({"shots": {**LIST, "widths": [200]}}).shots.widths == (200,)
+    with pytest.raises(ValueError, match="at least 200"):
+        config.parse({"shots": {**LIST, "widths": [199]}})
+    found = config.parse({"shots": LIST, "blast-radius": {"docs-source": "guide"}})
+    assert found.shots.serve == LIST["serve"] and found.blast_radius["docs-source"] == "guide"
+    with pytest.raises(ValueError, match="links takes no click or name"):
+        config.parse({"shots": {**LIST, "pages": [{"links": "/", "name": "x"}]}})
+
+
+def test_grouping_reach_on_both_axes():
+    """The reach is GAP cells along rows and columns, from whichever cell the group starts."""
+    gap = shots_compare.GAP
+    for first, second in (((0, 10), (0, 10 + gap)), ((10, 0), (10 + gap, 0))):
+        assert len(shots_compare.groups({first, second})) == 1
+    for first, second in (((0, 10), (0, 11 + gap)), ((10, 0), (11 + gap, 0))):
+        assert len(shots_compare.groups({first, second})) == 2
+
+
+def test_frames_are_ordered_top_to_bottom():
+    """A change high on the right comes before one low on the left."""
+    assert shots_compare.frames(page(), painted(page(), (10, 500, 20, 510), (300, 10, 310, 20))) == [(300, 10, 310, 20), (10, 500, 20, 510)]
+
+
+def test_a_grown_page_ignores_what_both_share():
+    """A line both versions hold is not a change; the frame starts at the first row that really differs."""
+    shared = painted(page(), (0, 100, 400, 101))
+    longer = painted(page((400, 800)), (0, 100, 400, 101), (0, 300, 1, 301))
+    assert shots_compare.grown(shared, longer) == (0, 300, 400, 800)
+
+
+def test_crop_box_edges():
+    """A wide frame at the left edge starts at 0, a tall one stops at the picture's bottom, a narrow one widens in whole pixels."""
+    assert shots_compare.crop_box((0, 0, 1000, 20), (1440, 2000))[0] == 0
+    assert shots_compare.crop_box((0, 500, 700, 990), (1440, 1000)) == (0, 452, 748, 1000)
+    widened = shots_compare.crop_box((500, 400, 900, 450), (1440, 2000))
+    assert widened == (380, 352, 1020, 592) and all(isinstance(value, int) for value in widened)
+
+
+def test_frame_lines_sit_on_the_box_edges():
+    """The frame is FRAME_WIDTH thick and its last line lies on the box's last pixel; a one-pixel-high box still gets a line."""
+    boxed = shots_compare.framed(page(), [(10, 10, 60, 60)])
+    assert boxed.getpixel((59, 30)) == shots_compare.FRAME and boxed.getpixel((60, 30)) == (255, 255, 255)
+    assert boxed.getpixel((12, 30)) == shots_compare.FRAME and boxed.getpixel((13 + shots_compare.FRAME_WIDTH, 30)) == (255, 255, 255)
+    assert shots_compare.framed(page(), [(10, 10, 20, 11)]).getpixel((15, 10)) == shots_compare.FRAME
+    assert shots_compare.framed(page(), [(10, 10, 20, 11)]).getpixel((15, 14)) == (255, 255, 255)

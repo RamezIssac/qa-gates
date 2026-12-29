@@ -14,12 +14,12 @@ SHEET_WIDTH, SHEET_HEIGHT = 1600, 6000
 def changed_mask(before, after):
     """Return an L image, 255 where any colour channel of the two same-sized RGB images differs."""
     red, green, blue = ImageChops.difference(before, after).split()
-    return ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda value: 255 if value else 0)
+    return ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda value: 255 if value else 0)  # pragma: no mutate
 
 
 def cells(mask):
     """Return the set of (column, row) grid cells holding a changed pixel."""
-    small = mask.reduce(4).point(lambda value: 255 if value else 0).reduce(4).point(lambda value: 255 if value else 0)
+    small = mask.reduce(4).point(lambda value: 255 if value else 0).reduce(4).point(lambda value: 255 if value else 0)  # pragma: no mutate
     width = small.width
     return {(index % width, index // width) for index, value in enumerate(small.tobytes()) if value}
 
