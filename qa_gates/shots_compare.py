@@ -132,19 +132,25 @@ def runs(same, top, bottom):
 
 def moves(before, after, boxes):
     """Return [(before box, after box, dy)]: per changed box, the rows a vertical move of the rest does not explain."""
+    return [change for box in boxes for change in box_moves(before, after, box)]
+
+
+def box_moves(before, after, box):
+    """Return the changes of one box: the whole box when nothing moved, else each run of rows the move leaves unexplained."""
+    left, right = changed_columns(before, after, box)
+    old, new = row_hashes(before, left, right), row_hashes(after, left, right)
+    bottom = min(box[3], len(new))
+    dy = shift(old, new, box[1], bottom)
+    if not dy:
+        return [((box[0], min(box[1], before.height), min(box[2], before.width), min(box[3], before.height)), box, 0)]
+    same = [0 <= row - dy < len(old) and new[row] == old[row - dy] or row < len(old) and new[row] == old[row] for row in range(bottom)]
     found = []
-    for box in boxes:
-        left, right = changed_columns(before, after, box)
-        old, new = row_hashes(before, left, right), row_hashes(after, left, right)
-        bottom = min(box[3], len(new))
-        dy = shift(old, new, box[1], bottom)
-        if not dy:
-            found.append(((box[0], min(box[1], before.height), min(box[2], before.width), min(box[3], before.height)), box, 0))
+    for first, last in runs(same, box[1], bottom):
+        moved = first - dy >= box[1] and any(same[box[1]:first])
+        if moved and last - first < TILE:  # a chart redrawn after the move differs in a few rows
             continue
-        same = [0 <= row - dy < len(old) and new[row] == old[row - dy] or row < len(old) and new[row] == old[row] for row in range(bottom)]
-        for first, last in runs(same, box[1], bottom):
-            old_top = first - dy if first - dy >= box[1] and any(same[box[1]:first]) else first
-            found.append(((left, old_top, right, max(old_top, last - dy)), (left, first, right, last), dy))
+        old_top = first - dy if moved else first
+        found.append(((left, old_top, right, max(old_top, last - dy)), (left, first, right, last), dy))
     return found
 
 

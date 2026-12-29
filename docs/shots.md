@@ -83,6 +83,7 @@ pages = [
 
 - A screen missing from the list is not seen.
 - A changed number on a page shows as a difference.
+- Below a move, a difference under 16 rows high is not framed: charts redraw a few rows differently after they move.
 - The server's clock stands still only in Python processes: a time from the database server or from another language still moves.
 - A fault that needs special data needs that data in the project's demo data.
 - Both copies run on the interpreter and packages of the working copy: a change to the requirements shows only after they are installed.
