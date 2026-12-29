@@ -2,7 +2,8 @@
 
 from PIL import Image, ImageDraw, ImageFont
 
-from qa_gates import shots_compare
+from qa_gates import shots, shots_compare, shots_page
+from qa_gates.shots_browser import Shot
 
 FONT = ImageFont.load_default(12)
 PITCH = 17.14  # the line height of the reporting demo's code block, in pixels
@@ -152,7 +153,8 @@ def test_two_added_lines_far_apart_are_two_changes():
 def test_a_box_with_nothing_left_keeps_its_place():
     """When the move explains every row of a box, the box itself is the change; a box past the old bottom stops there."""
     before = Image.new("RGB", (100, 100), "white")
-    assert shots_compare.moves(before, before, [(10, 10, 20, 20)]) == [((10, 10, 20, 20), (10, 10, 20, 20), 0)]
+    assert shots_compare.moves(before, before, [(10, 20, 30, 60)]) == [((10, 20, 30, 60), (10, 20, 30, 60), 0)]
+    assert shots_compare.moves(before, before, [(10, 90, 160, 120)]) == [((10, 90, 100, 100), (10, 90, 160, 120), 0)]
     assert shots_compare.moves(before, Image.new("RGB", (100, 150), "white"), [(0, 100, 100, 150)]) == [((0, 100, 100, 100), (0, 100, 100, 150), 0)]
 
 
@@ -177,3 +179,16 @@ def test_changes_taller_than_a_crop_together_get_their_own_pictures():
     ImageDraw.Draw(after).rectangle((100, 1040, 140, 1050), fill=(0, 0, 0))
     changes_found = [((100, 100, 140, 1001), (100, 100, 140, 1001), 0), ((100, 1040, 140, 1051), (100, 1040, 140, 1051), 0)]
     assert len(shots_compare.crops(before, after, changes_found)) == 2
+
+
+def test_a_picture_with_several_marks_names_them_and_the_last_move(tmp_path):
+    """Two lines added three lines apart share one picture; its caption counts two marks and gives the move after the second."""
+    after_lines = [*LINES[:5], '    "first": 1,', *LINES[5:8], '    "second": 2,', *LINES[8:]]
+    files = {"old": tmp_path / "old.png", "new": tmp_path / "new.png"}
+    (tmp_path / "img").mkdir()
+    before, after = code(LINES), code(after_lines)
+    before.save(files["old"])
+    after.save(files["new"])
+    result = shots.Result(shots.Screen("/", "/", 500), "changed", Shot(200), Shot(200), files, shots_compare.frames(before, after))
+    (_, _, place, moved), = shots_page.save(tmp_path, 1, result)["crops"]
+    assert place.startswith("2 marks, x ") and moved in ("the rest moved down by 34 px", "the rest moved down by 35 px")

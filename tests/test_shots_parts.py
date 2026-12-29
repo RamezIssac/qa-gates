@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
-from qa_gates import config, shots, shots_compare, shots_page
+from qa_gates import cli, config, shots, shots_compare, shots_page
 from qa_gates.shots_browser import Shot
 
 LIST = {"serve": "python -m http.server {port}", "pages": ["/", {"path": "/a/", "name": "a tab", "click": ["#t"], "login": False}, {"links": "/"}]}
@@ -294,35 +294,37 @@ def test_crop_box_edges():
     assert widened == (380, 352, 1020, 592) and all(isinstance(value, int) for value in widened)
 
 
-def test_the_mark_lies_under_and_beside_the_change_not_on_it():
-    """The line sits two rows under the box over its columns, a box taller than 2 * TILE gets a bar left of it, a narrow box a line ARROW wide."""
-    marked = shots_compare.marked(page(), [(40, 10, 60, 22)])
-    under = 22 + 2
-    assert marked.getpixel((40, under)) == marked.getpixel((59, under + shots_compare.MARK_WIDTH - 1)) == shots_compare.MARK
-    assert marked.getpixel((50, under - 1)) == marked.getpixel((60, under)) == marked.getpixel((50, under + shots_compare.MARK_WIDTH)) == (255, 255, 255)
-    assert marked.crop((40, 10, 60, 22)).getcolors() == [(240, (255, 255, 255))]
-    tall = shots_compare.marked(page(), [(40, 100, 60, 150)])
-    assert tall.getpixel((40 - 2 - shots_compare.MARK_WIDTH, 100)) == tall.getpixel((37, 149)) == shots_compare.MARK
-    assert tall.getpixel((38, 120)) == tall.getpixel((34, 120)) == (255, 255, 255)
-    narrow = shots_compare.marked(page(), [(50, 10, 51, 11)])
-    assert sum(narrow.getpixel((x, 13)) == shots_compare.MARK for x in range(400)) == shots_compare.ARROW
+def red(image):
+    """Return the box holding the pixels of image painted in MARK, or None."""
+    return ImageChops.difference(image, Image.new("RGB", image.size, shots_compare.MARK)).convert("L").point(lambda value: 255 * (value == 0)).getbbox()
 
 
-def test_the_mark_goes_above_at_the_bottom_and_right_at_the_left_edge():
-    """A change on the last rows is marked above it; a tall change at the left edge gets its bar on the right."""
-    low = shots_compare.marked(page(), [(40, 590, 60, 600)])
-    assert low.getpixel((50, 590 - 2 - shots_compare.MARK_WIDTH)) == shots_compare.MARK and low.getpixel((50, 595)) == (255, 255, 255)
-    edge = shots_compare.marked(page(), [(0, 100, 30, 150)])
-    assert edge.getpixel((32, 120)) == shots_compare.MARK and edge.getpixel((0, 120)) == (255, 255, 255)
+@pytest.mark.parametrize(("box", "drawn"), [
+    ((40, 10, 60, 22), (40, 24, 60, 27)),  # a line two rows under, MARK_WIDTH thick
+    ((50, 10, 51, 11), (44, 13, 56, 16)),  # a narrow change gets a line ARROW wide
+    ((40, 100, 60, 132), (40, 134, 60, 137)),  # 2 * TILE tall: no bar
+    ((40, 100, 60, 133), (35, 100, 60, 138)),  # taller: a bar left of it, down to the line
+    ((40, 580, 60, 595), (40, 597, 60, 600)),  # the line still fits under it
+    ((40, 580, 60, 596), (40, 575, 60, 578)),  # the line goes above it
+    ((40, 550, 60, 600), (35, 545, 60, 600)),  # a tall change on the last rows: line above, bar down to its bottom
+    ((5, 100, 35, 150), (0, 100, 35, 155)),  # room for the bar on the left
+    ((4, 100, 34, 150), (4, 100, 39, 155)),  # no room: the bar goes right
+    ((100, 50, 200, 50), (85, 44, 98, 57)),  # an empty box: an arrow pointing right at its row
+    ((16, 50, 200, 50), (1, 44, 14, 57)),
+    ((15, 50, 200, 50), (203, 44, 216, 57)),  # no room on the left: the arrow points left from the right
+])
+def test_the_mark_lies_under_and_beside_the_change_not_on_it(box, drawn):
+    """The mark covers no pixel of the box: a line under it, a bar beside a tall one, an arrow at an empty one."""
+    marked = shots_compare.marked(page(), [box])
+    assert red(marked) == drawn
+    if box[3] > box[1]:
+        assert red(marked.crop(box)) is None
 
 
-def test_an_empty_box_gets_an_arrow_in_the_margin():
-    """The side without an added or removed part gets an arrow pointing at its row from the left, from the right at the left edge."""
-    left = shots_compare.marked(page(), [(100, 50, 200, 50)])
-    assert left.getpixel((100 - shots_compare.MARK_WIDTH - 1, 50)) == shots_compare.MARK
-    assert left.getpixel((100, 50)) == left.getpixel((150, 50)) == (255, 255, 255)
-    right = shots_compare.marked(page(), [(0, 50, 200, 50)])
-    assert right.getpixel((200 + shots_compare.MARK_WIDTH + 1, 50)) == shots_compare.MARK and right.getpixel((5, 50)) == (255, 255, 255)
+def test_the_bar_runs_beside_the_change():
+    """The bar of a tall change is MARK_WIDTH wide, two pixels from its left edge, and stops at the line under it."""
+    marked = shots_compare.marked(page(), [(40, 100, 60, 150)])
+    assert red(marked.crop((0, 100, 40, 152))) == (35, 0, 38, 52)
 
 
 def banded(height, offset=0, inserted=0):
@@ -419,3 +421,11 @@ def test_a_crop_below_a_long_move_holds_both_marks():
     assert dy == 100 and old_box[1] == 200 and new_box[1] == 300
     left, _, _ = shots_compare.crops(before, after, changes[-1:])[0]
     assert shots_compare.MARK in {color for _, color in left.getcolors(100_000)}
+
+
+def test_the_shots_command_is_listed_with_its_help(monkeypatch, capsys):
+    """qa-gates --help lists the shots command and says the changed screens come marked."""
+    monkeypatch.setenv("COLUMNS", "200")
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert "shots before and after pictures of the screens in [tool.qa-gates.shots], changed ones marked" in " ".join(capsys.readouterr().out.split())
