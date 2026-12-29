@@ -151,7 +151,7 @@ def page(results, shown, pictures, problems, info, *, sheets):
     body.append(problem_table(problems))
     if by_state["failed"]:
         items = "".join(f"<li>{escape(result.screen.title)}: {escape(result.error)}</li>" for result in by_state["failed"])
-        body.append(f'<h2>Failed</h2><p class="note">These screens have no pictures.</p><ul class="plain">{items}</ul>')
+        body.append(f'<h2>Failed</h2><p class="note">These screens are not shown.</p><ul class="plain">{items}</ul>')
     if by_state["not steady"]:
         body.append('<h2>Not steady</h2><p class="note">These screens differed from themselves when taken twice, '
                     "so a difference there proves nothing. The red mark shows where.</p>")

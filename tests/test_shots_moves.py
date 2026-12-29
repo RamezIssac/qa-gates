@@ -1,5 +1,6 @@
 """Which differences of a moved page get a mark: lines the browser rounded to whole pixels and redrawn edges do not, real changes do."""
 
+import json
 import random
 
 import pytest
@@ -471,15 +472,30 @@ EDITS = {  # name: (before fields, before rows, after fields, after rows, the ro
 }
 
 
+class Pages:
+    """A camera that saves the before page on the old version and the after page on the new, on both takes."""
+
+    def __init__(self, before, after):
+        self.pictures = {":1": before, ":2": after}
+
+    def shoot(self, url, screen, target, state=None):
+        self.pictures[url[-2:]].save(target)
+        return Shot(200)
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("edit", list(EDITS))
-def test_a_changed_screen_has_a_mark_at_its_change(edit, width):
-    """A page that differs gets at least one change of its own, not the fallback, with a red mark drawn on the rows of the edit."""
+def test_a_changed_screen_has_a_mark_at_its_change(edit, width, tmp_path):
+    """A page that differs is changed, gets a change of its own (not the fallback) and a red mark on the rows of the edit."""
     old_fields, old_rows, new_fields, new_rows, *places = EDITS[edit]
     before, after = form(old_fields, width, old_rows), form(new_fields, width, new_rows)
-    boxes = shots_compare.frames(before, after)
-    assert boxes and [change for box in boxes for change in shots_compare.box_moves(before, after, box)]
-    found = shots_compare.moves(before, after, boxes)
+    sides = {name: shots.Side(name, tmp_path, {}, tmp_path / "log", port) for name, port in (("old", 1), ("new", 2))}
+    result = shots.photograph(Pages(before, after), sides, shots.Screen("form", "/form/", width), tmp_path, {})
+    assert result.state == "changed" and [change for box in result.boxes for change in shots_compare.box_moves(before, after, box)]
+    shots_page.write(tmp_path / "out", [result], {"base_ref": "base", "base": "a" * 40, "head": "b" * 40, "root": ".", "widths": [width], "seconds": 0})
+    (screen,) = json.loads((tmp_path / "out" / "shots.json").read_text())["screens"]
+    assert screen["state"] == "changed" and screen["pictures"]["crops"]
+    found = shots_compare.moves(before, after, result.boxes)
     for side, (image, place) in enumerate(zip((before, after), places)):
         if place:
             assert any(change[side][1] < place[1] and place[0] <= change[side][3] for change in found)

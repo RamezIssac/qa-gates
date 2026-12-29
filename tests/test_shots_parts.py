@@ -491,6 +491,8 @@ def test_a_side_that_cannot_be_opened_again_fails_the_screen(tmp_path):
     assert (found.state, found.error, found.screen, found.old.status, found.new.error) == ("failed", "the new version could not be opened: Timeout", SCREEN, 200, "Timeout")
     assert sorted(found.files) == ["new", "old"]
     flaky = painted(old, (100, 100, 120, 120)).convert("RGBA")
+    found = shots.photograph(Takes({("old", False): old, ("new", False): new, ("old", True): flaky, ("new", True): "Timeout"}), sides, SCREEN, tmp_path, {})
+    assert (found.state, found.error) == ("failed", "the new version could not be opened again: Timeout")
     found = shots.photograph(Takes({("old", False): old, ("new", False): new, ("old", True): flaky, ("new", True): new}), sides, SCREEN, tmp_path, {})
     assert (found.state, found.unsteady, found.boxes, found.files["again"].name) == ("not steady", "old", [(100, 100, 120, 120)], "dashboard-390-ar-old-again.png")
     found = shots.photograph(Takes({("old", False): old, ("new", False): new, ("old", True): old.convert("RGBA"), ("new", True): new}), sides, SCREEN, tmp_path, {})

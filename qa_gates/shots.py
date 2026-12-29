@@ -327,6 +327,7 @@ def photograph(camera, sides, screen, folder, login):
     for name in sides:
         if retaken[name].error:
             return Result(screen, "failed", shots["old"], shots["new"], files, error=f"the {name} version could not be opened again: {retaken[name].error}")
+    for name in sides:
         moved = frames(images[name], Image.open(again[name]).convert("RGB"))
         if moved:
             return Result(screen, "not steady", shots["old"], shots["new"], {**files, "again": again[name]}, moved, unsteady=name)
