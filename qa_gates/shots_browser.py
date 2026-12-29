@@ -116,6 +116,8 @@ def visit(page, base, screen, shot, busy):
     for selector in screen.click:
         page.locator(selector).filter(visible=True).first.click(timeout=TIMEOUT)
         settle(page, busy)
+    if not screen.click:  # an input focused on load draws a caret and ring that differ per load
+        page.evaluate("document.activeElement && document.activeElement.blur()")
     page.evaluate("document.fonts.ready.then(() => true)")
 
 

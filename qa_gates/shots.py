@@ -21,11 +21,24 @@ from .report import test_environment
 
 INSTALL = "qa-gates shots needs its extra: pip install 'qa-gates[shots]' && playwright install chromium"
 READY_SECONDS = 90
-# Loaded through PYTHONPATH by every process of a copy: the same random numbers and uuid4, and a log of files read from the working copy.
-SITECUSTOMIZE = '''import os, random, sys, uuid
+# Loaded through PYTHONPATH by every process of a copy: the same random numbers, uuid4 and clock, and a log of files read from the working copy.
+SITECUSTOMIZE = '''import datetime, os, random, sys, uuid
 random.seed(0)
 _uuids = random.Random(0)
 uuid.uuid4 = lambda: uuid.UUID(int=_uuids.getrandbits(128), version=4)
+_now, _date, _datetime = float(os.environ["QA_GATES_SHOTS_NOW"]), datetime.date, datetime.datetime
+class _Real(type):
+    def __instancecheck__(cls, value):
+        return isinstance(value, cls.__bases__[0])
+    def __subclasscheck__(cls, other):
+        return issubclass(other, cls.__bases__[0])
+class _Date(_date, metaclass=_Real):
+    today = classmethod(lambda cls: _date.fromtimestamp(_now))
+class _DateTime(_datetime, metaclass=_Real):
+    now = classmethod(lambda cls, tz=None: _datetime.fromtimestamp(_now, tz))
+    today = classmethod(lambda cls: _datetime.fromtimestamp(_now))
+    utcnow = classmethod(lambda cls: _datetime.fromtimestamp(_now, datetime.timezone.utc).replace(tzinfo=None))
+datetime.date, datetime.datetime = _Date, _DateTime
 _root, _log, *_skip = os.environ["QA_GATES_SHOTS_WATCH"].split(os.pathsep)
 def _watch(event, args):
     path = os.fsdecode(args[0]) if event == "open" and isinstance(args[0], (str, bytes)) else ""
@@ -90,6 +103,7 @@ class Result:
     new: object
     files: dict
     boxes: list = field(default_factory=list)
+    unsteady: str = ""  # the side whose two pictures differ, its boxes in boxes and its second picture in files["again"]
 
 
 def run(base_ref, output="proofs/shots", publish=False):
@@ -133,7 +147,8 @@ def take(shots, base_ref, output, stack):
     base = git("merge-base", base_ref, "HEAD").decode().strip()
     temp = Path(tempfile.mkdtemp(prefix="qa-gates-shots-"))
     stack.callback(shutil.rmtree, temp, True)
-    sides = copies(root, base, temp, output, stack)
+    start_time = int(time.time())
+    sides = copies(root, base, temp, output, stack, start_time=start_time)
     for side in sides.values():
         prepare(side, shots.prepare)
     for side in sides.values():
@@ -143,7 +158,7 @@ def take(shots, base_ref, output, stack):
     from .shots_browser import Camera
 
     with sync_playwright() as playwright:
-        camera = Camera(playwright, int(time.time()) * 1000)
+        camera = Camera(playwright, start_time * 1000)
         screens = expand(shots, camera, sides)
         results = [photograph(camera, sides, screen, temp, shots.login) for screen in screens]
         camera.close()
@@ -152,7 +167,7 @@ def take(shots, base_ref, output, stack):
     return {"base_ref": base_ref, "base": base, "head": head, "root": str(root), "widths": list(shots.widths)}, results
 
 
-def copies(root, base, temp, output, stack):
+def copies(root, base, temp, output, stack, *, start_time):
     """Return the two sides: a git worktree at base and a copy of the working tree, each with its own environment."""
     old, new = temp / "old", temp / "new"
     git("-C", str(root), "worktree", "add", "--detach", "--quiet", str(old), base)
@@ -167,7 +182,7 @@ def copies(root, base, temp, output, stack):
     for name, copy in (("old", old), ("new", new)):
         own = [str(copy / path) for path in paths]
         sides[name] = Side(name, copy, {
-            **env, "PYTHONHASHSEED": "0", "PYTHONPATH": os.pathsep.join([str(temp / "hooks"), str(copy), *own]),
+            **env, "PYTHONHASHSEED": "0", "QA_GATES_SHOTS_NOW": str(start_time), "PYTHONPATH": os.pathsep.join([str(temp / "hooks"), str(copy), *own]),
             "QA_GATES_SHOTS_WATCH": os.pathsep.join([str(root) + os.sep, str(temp / f"read-{name}.log"), *skip]),
         }, temp / f"server-{name}.log")
     return sides
@@ -297,16 +312,17 @@ def photograph(camera, sides, screen, folder, login):
     files, shots = take_both("")
     if shots["new"].error:
         return Result(screen, "failed", shots["old"], shots["new"], files)
-    if shots["old"].error:
+    if shots["old"].error or shots["old"].status >= 400 > shots["new"].status:
         return Result(screen, "new screen", shots["old"], shots["new"], files)
     images = {name: Image.open(path).convert("RGB") for name, path in files.items()}
     boxes = frames(images["old"], images["new"])
     if not boxes:
         return Result(screen, "unchanged", shots["old"], shots["new"], files)
     again, retaken = take_both("-again")
-    if any(shot.error for shot in retaken.values()) or any(
-            frames(images[name], Image.open(again[name]).convert("RGB")) for name in sides):
-        return Result(screen, "not steady", shots["old"], shots["new"], files, boxes)
+    for name in sides:
+        moved = [] if retaken[name].error else frames(images[name], Image.open(again[name]).convert("RGB"))
+        if moved or retaken[name].error:
+            return Result(screen, "not steady", shots["old"], shots["new"], {**files, "again": again[name]}, moved, unsteady=name)
     return Result(screen, "changed", shots["old"], shots["new"], files, boxes)
 
 

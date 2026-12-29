@@ -8,6 +8,8 @@ PAD = 48  # space kept around a frame in a crop
 MIN_CROP = (640, 240)
 MAX_CROP_HEIGHT = 1000
 FRAME, FRAME_WIDTH = (214, 40, 40), 3
+GRAY = (246, 248, 250)  # fills the part of a crop past the end of the shorter picture, the page's light gray
+RARE = 3  # a row seen at most this often in the old picture anchors a shift
 SHEET_WIDTH, SHEET_HEIGHT = 1600, 6000
 
 
@@ -85,13 +87,84 @@ def framed(image, boxes):
     return copy
 
 
-def crops(before, after, boxes):
-    """Return [(before crop, after crop)] per box, framed; both crops cover the same area of the page."""
-    pairs = []
+def row_hashes(image, left, right):
+    """Return one hash per pixel row of image between columns left and right."""
+    strip = image.crop((left, 0, right, image.height)).tobytes()
+    width = len(strip) // max(image.height, 1)
+    return [hash(strip[row * width:(row + 1) * width]) for row in range(image.height)]
+
+
+def shift(old, new, top, bottom):
+    """Return the move dy (rows down, negative up) most rows of new[top:bottom] show against old, or 0 when under a quarter do."""
+    seen = {}
+    for row, value in enumerate(old):
+        seen.setdefault(value, []).append(row)
+    votes = {}
+    for row in range(top, bottom):
+        found = seen.get(new[row], ())
+        if len(found) == 1 and found[0] != row:
+            votes[row - found[0]] = votes.get(row - found[0], 0) + 1
+    dy, count = max(votes.items(), key=lambda item: (item[1], -abs(item[0])), default=(0, 0))
+    return dy if count * 4 >= bottom - top else 0
+
+
+def changed_columns(before, after, box):
+    """Return (left, right): the columns of box where the two pictures differ, gray past the shorter one."""
+    size = (max(before.width, after.width), max(before.height, after.height))
+    columns = changed_mask(padded(before, size).crop(box), padded(after, size).crop(box)).getbbox()
+    return (box[0] + columns[0], box[0] + columns[2]) if columns else (box[0], box[2])
+
+
+def runs(same, top, bottom):
+    """Return [(first, last)] row runs from top to bottom that same marks False, joined across gaps under GAP * TILE rows."""
+    found, row = [], top
+    while row < bottom:
+        if same[row]:
+            row += 1
+            continue
+        end = row
+        while end < bottom and (not same[end] or not all(same[end:end + GAP * TILE])):
+            end += 1
+        found.append((row, end))
+        row = end
+    return found
+
+
+def moves(before, after, boxes):
+    """Return [(before box, after box, dy)]: per changed box, the rows a vertical move of the rest does not explain."""
+    found = []
     for box in boxes:
-        area = crop_box(box, (max(before.width, after.width), max(before.height, after.height)))
-        pairs.append(tuple(framed(image, [box]).crop(area) for image in (before, after)))
+        left, right = changed_columns(before, after, box)
+        old, new = row_hashes(before, left, right), row_hashes(after, left, right)
+        bottom = min(box[3], len(new))
+        dy = shift(old, new, box[1], bottom)
+        if not dy:
+            found.append(((box[0], min(box[1], before.height), min(box[2], before.width), min(box[3], before.height)), box, 0))
+            continue
+        same = [0 <= row - dy < len(old) and new[row] == old[row - dy] or row < len(old) and new[row] == old[row] for row in range(bottom)]
+        for first, last in runs(same, box[1], bottom):
+            old_top = first - dy if first - dy >= box[1] and any(same[box[1]:first]) else first
+            found.append(((left, old_top, right, max(old_top, last - dy)), (left, first, right, last), dy))
+    return found
+
+
+def crops(before, after, changes):
+    """Return [(before crop, after crop)] per change from moves(), framed, over the same area, gray past a picture's end."""
+    size = (max(before.width, after.width), max(before.height, after.height))
+    pairs = []
+    for old_box, new_box, _ in changes:
+        area = crop_box((min(old_box[0], new_box[0]), new_box[1], max(old_box[2], new_box[2]), max(old_box[3], new_box[3])), size)
+        pairs.append(tuple(padded(framed(image, [box]), size).crop(area) for image, box in ((before, old_box), (after, new_box))))
     return pairs
+
+
+def padded(image, size):
+    """Return image on a GRAY canvas of size, top left aligned."""
+    if image.size == size:
+        return image
+    canvas = Image.new("RGB", size, GRAY)
+    canvas.paste(image, (0, 0))
+    return canvas
 
 
 def label(text, width, size=22):
@@ -101,10 +174,10 @@ def label(text, width, size=22):
     return band
 
 
-def side_by_side(left, right, gap=12):
-    """Return left and right next to each other on white, each under its Before or After label."""
+def side_by_side(left, right, gap=12, labels=("Before", "After")):
+    """Return left and right next to each other on white, each under its label."""
     width = left.width + gap + right.width
-    heads = label("Before", left.width), label("After", right.width)
+    heads = label(labels[0], left.width), label(labels[1], right.width)
     out = Image.new("RGB", (width, heads[0].height + max(left.height, right.height)), "white")
     out.paste(heads[0], (0, 0))
     out.paste(heads[1], (left.width + gap, 0))

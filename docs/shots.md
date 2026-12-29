@@ -10,12 +10,13 @@ qa-gates shots --base origin/main
 ## What a run does
 
 1. **Two copies.** The old version is a temporary git worktree at the merge base of `--base` and `HEAD`. The new version is a copy of the working tree (tracked and untracked files, ignored files left out). Both run with the project's interpreter (`.venv/bin/python` when the project has one, else the interpreter qa-gates runs in) on free ports.
-2. **The same data.** `prepare` runs in each copy. Every Python process of a copy starts with `random` and `uuid.uuid4` seeded the same way and `PYTHONHASHSEED=0`: random demo data comes out the same on both sides.
+2. **The same data.** `prepare` runs in each copy. Every Python process of a copy starts with `random` and `uuid.uuid4` seeded the same way, `PYTHONHASHSEED=0`, and `datetime.now`, `utcnow`, `today` and `date.today` standing still at the run's start: random demo data and a form's default time come out the same on both sides.
 3. **The old code.** Each copy's root comes first on `PYTHONPATH`, ahead of an editable install. Every Python process of a copy logs a file it opens from the working copy (apart from `.venv`); the run stops with exit code 1 when one did, naming the first file.
 4. **Still pictures.** Chromium at each width, 900 px tall, full page. Animations, transitions and the caret are off, motion reduced, time zone UTC, the browser clock starts at the run's start and stops 10 minutes later before the picture, fonts and requests settle first (no request open for half a second). Each picture gets a fresh browser context.
-5. **Compare.** Pixels that differ in any colour channel are grouped into regions; each region gets a red frame. A page that changed height is framed from its first differing row to the bottom. The crop keeps 48 px around the frame, at least 640 by 240 px and at most 1000 px tall; the full pages stay beside it.
-6. **Taken twice.** A screen that differs is taken once more on both sides. When either side differs from its own first picture, the screen is listed as "not steady" and its difference is set aside.
-7. **Problems.** On the new version: HTTP status 400 and up, script errors, failed requests of the page and sideways scrolling, each marked "new" or "was there before" (the old version shows it too).
+5. **Compare.** Pixels that differ in any colour channel are grouped into regions; each region gets a red frame. A page that changed height is framed from its first differing row to the bottom. When the lower part of a frame is the old pixels moved up or down, that part is cut off and the change says "the rest moved down by N px". The crop keeps 48 px around the frame, at least 640 by 240 px and at most 1000 px tall, light gray past the end of the shorter picture; the full pages stay beside it.
+6. **Taken twice.** A screen that differs is taken once more on both sides. When either side differs from its own first picture, the screen is listed as "not steady", with the place and its first and second picture, and its difference is set aside.
+7. **New screens.** A page that cannot be opened, or answers 400 and up, on the old version and opens on the new one is a new screen: the after picture alone.
+8. **Problems.** On the new version: HTTP status 400 and up, script errors, failed requests of the page and sideways scrolling, each marked "new" or "was there before" (the old version shows it too).
 
 The servers, the worktree and the temporary folder are removed at the end, also after Ctrl+C, SIGTERM or a failure; the run stops only the process groups it started.
 
@@ -81,10 +82,10 @@ pages = [
 ## Limits
 
 - A screen missing from the list is not seen.
-- A changed number on a page shows as a difference: data that depends on the server's clock (a form's default time) shows as "not steady" or changed.
+- A changed number on a page shows as a difference.
+- The server's clock stands still only in Python processes: a time from the database server or from another language still moves.
 - A fault that needs special data needs that data in the project's demo data.
 - Both copies run on the interpreter and packages of the working copy: a change to the requirements shows only after they are installed.
-- The browser clock is fixed; the server's clock runs.
 
 Note: give `runserver` the `--noreload` flag and not the reloader, because the reloader's second process restarts on file events in the copy.
 Note: point `prepare` at a database inside the project folder (SQLite in the copy) and not at a shared database server, because both copies prepare the same database there.
