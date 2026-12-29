@@ -79,7 +79,7 @@ serve = "python demo_proj/manage.py runserver 127.0.0.1:{port} --noreload"
 pages = [{links = "/"}]
 ```
 
-`qa-gates shots --base origin/develop` on a branch that replaces the dashboard's question box: 70 screens (35 pages at 1440 and 390 px), 146 pictures, 201 seconds. Changed: `/dashboard/ at 1440 px` and `/dashboard/ at 390 px`; the first change frames the question box and says "the rest moved up by 30 px". The same version against itself (`--base HEAD` on a clean tree): 70 of 70 identical, 206 seconds.
+`qa-gates shots --base origin/develop` on a branch that replaces the dashboard's question box: 70 screens (35 pages at 1440 and 390 px), 146 pictures, 206 seconds. Changed: `/dashboard/ at 1440 px` and `/dashboard/ at 390 px`; each has one picture, with a mark under the question box and "the rest moved up by 30 px". The same version against itself (`--base HEAD` on a clean tree): 70 of 70 identical, 223 seconds.
 
 A list with login, Arabic and clicks:
 
