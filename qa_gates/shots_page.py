@@ -54,13 +54,11 @@ def write(output, results, info, publish=False):
     (output / "img").mkdir(exist_ok=True)
     order = ("changed", "new screen", "not steady")
     pictured, saved = [], []
-    for result in sorted((result for result in results if result.state in order), key=lambda result: order.index(result.state)):
+    for number, result in enumerate(sorted((result for result in results if result.state in order), key=lambda result: order.index(result.state)), start=1):
         try:
-            saved.append(save(output, len(saved) + 1, result))
+            saved.append(save(output, number, result))
             pictured.append(result)
         except Exception as error:  # the screen is listed as failed, the other screens are kept
-            for path in (output / "img").glob(f"{len(saved) + 1:02d}-{result.screen.key}-*.png"):
-                path.unlink()
             result.state, result.error = "failed", f"its pictures could not be saved: {type(error).__name__}: {error}"
     shown = [result for result in pictured if result.state != "not steady"]
     pictures = saved[:len(shown)]

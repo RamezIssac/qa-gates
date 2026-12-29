@@ -2,6 +2,7 @@
 
 import json
 import os
+from html import escape
 import subprocess
 import sys
 from pathlib import Path
@@ -439,30 +440,23 @@ def test_the_shots_command_is_listed_with_its_help(monkeypatch, capsys):
     assert "shots before and after pictures of the screens in [tool.qa-gates.shots], changed ones marked" in " ".join(capsys.readouterr().out.split())
 
 
-def test_a_screen_whose_pictures_cannot_be_saved_fails_alone(tmp_path, monkeypatch):
-    """A screen whose save raises is failed with the error named, its pictures removed; the other screens and every page file stay, exit code 1."""
-    results = [result("changed", tmp_path, [(40, 50, 90, 70)]) for _ in range(3)]
+def test_a_screen_whose_pictures_cannot_be_saved_fails_alone(tmp_path):
+    """A screen whose picture cannot be read is failed with the error named; the other screens and every output file stay."""
+    for name in "abc":
+        (tmp_path / name).mkdir()
+    results = [result("changed", tmp_path / name, [(40, 50, 90, 70)]) for name in "abc"]
     results[1].screen = shots.Screen("/broken/", "/broken/", 390)
-    real = shots_page.save
-
-    def save(output, number, found):
-        names = real(output, number, found)
-        if found.screen.name == "/broken/":
-            raise ValueError("max() iterable argument is empty")
-        return names
-
-    monkeypatch.setattr(shots_page, "save", save)
-    monkeypatch.setattr(config, "load", lambda: type("Settings", (), {"shots": object()}))
-    monkeypatch.setattr(shots, "take", lambda *args: (INFO, results))
+    results[1].files["old"].write_bytes(b"not a picture")
     out = tmp_path / "out"
-    assert shots.run("origin/main", str(out)) == 1
+    written = shots_page.write(out, results, INFO)
     assert [found.state for found in results] == ["changed", "failed", "changed"]
-    assert results[1].error == "its pictures could not be saved: ValueError: max() iterable argument is empty"
-    assert sorted({path.name[:2] for path in (out / "img").iterdir()}) == ["01", "02"] and not list((out / "img").glob("*broken*"))
-    assert (out / "sheet.png").exists() and "![/dashboard/ at 390 px, ar, before and after](img/02-dashboard-390-ar-pair.png)" in (out / "proof.md").read_text()
+    assert results[1].error.startswith("its pictures could not be saved: UnidentifiedImageError: cannot identify image file")
+    assert sorted({path.name[:2] for path in (out / "img").iterdir()}) == ["01", "03"] and [path.name for path in written][-2:] == ["proof.md", "shots.json"]
+    assert (out / "sheet.png").exists() and "**2. /dashboard/ at 390 px, ar**" in (out / "proof.md").read_text()
     assert f"**Failed: /broken/ at 390 px**: {results[1].error}\n" in (out / "proof.md").read_text()
-    assert f"<li>/broken/ at 390 px: {results[1].error}</li>" in (out / "index.html").read_text()
+    assert f"<li>/broken/ at 390 px: {escape(results[1].error)}</li>" in (out / "index.html").read_text()
     assert [screen["error"] for screen in json.loads((out / "shots.json").read_text())["screens"]] == ["", results[1].error, ""]
+    assert f"  failed 1: /broken/ at 390 px ({results[1].error})" in shots.summary(results, INFO, 1, written)
 
 
 def test_a_side_that_cannot_be_opened_again_fails_the_screen(tmp_path):
