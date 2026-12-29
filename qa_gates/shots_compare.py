@@ -95,7 +95,7 @@ def row_hashes(image, left, right):
 
 
 def shift(old, new, top, bottom):
-    """Return the move dy (rows down, negative up) most rows of new[top:bottom] show against old, or 0 when under a quarter do."""
+    """Return the move dy (rows down, negative up) that most rows of new[top:bottom] seen once in old show, or 0 under 8 rows or half."""
     seen = {}
     for row, value in enumerate(old):
         seen.setdefault(value, []).append(row)
@@ -105,7 +105,7 @@ def shift(old, new, top, bottom):
         if len(found) == 1 and found[0] != row:
             votes[row - found[0]] = votes.get(row - found[0], 0) + 1
     dy, count = max(votes.items(), key=lambda item: (item[1], -abs(item[0])), default=(0, 0))
-    return dy if count * 4 >= bottom - top else 0
+    return dy if count >= max(8, sum(votes.values()) / 2) else 0
 
 
 def changed_columns(before, after, box):
