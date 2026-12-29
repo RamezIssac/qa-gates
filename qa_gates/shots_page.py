@@ -54,7 +54,8 @@ def write(output, results, info, publish=False):
     (output / "img").mkdir(exist_ok=True)
     order = ("changed", "new screen", "not steady")
     pictured, saved = [], []
-    for number, result in enumerate(sorted((result for result in results if result.state in order), key=lambda result: order.index(result.state)), start=1):
+    ordered = sorted((result for result in results if result.state in order), key=lambda result: order.index(result.state))
+    for number, result in enumerate(ordered, start=1):
         try:
             saved.append(save(output, number, result))
             pictured.append(result)
