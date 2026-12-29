@@ -79,6 +79,7 @@ The same keys in `.qa-gates.toml` drop the `tool.qa-gates` prefix (`enable = [..
 | `blast-radius.docs-source` | path | the folder of the shallowest `conf.py` under `docs/`, else `docs` | Sphinx source directory; the docs pages are the `.rst` and `.md` files under it |
 | `blast-radius.docs-templates` | list of globs | `["*docs/templates/*"]` | Templates that are in-app docs, listed under Docs in the blast radius |
 | `blast-radius.locale` | list of globs | `["*locale/*/LC_MESSAGES/*.po"]` | gettext catalogs the translation facts read; the language is the folder above `LC_MESSAGES` |
+| `shots` | table | none | The screens `qa-gates shots` photographs before and after, see [Before and after pictures](shots.md#the-list) |
 
 Globs match the path from the repository root, and `*` also matches `/`.
 
