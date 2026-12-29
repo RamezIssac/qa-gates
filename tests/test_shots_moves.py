@@ -420,3 +420,18 @@ def test_a_rule_faded_above_a_grown_end_is_marked():
     ImageDraw.Draw(after).line((10, 20, 90, 20), fill=(128, 128, 128))
     ImageDraw.Draw(after).rectangle((0, 100, 99, 129), fill="black")
     assert len(shots_compare.moves(before, after, shots_compare.frames(before, after))) == 2
+
+
+@pytest.mark.parametrize(("box", "kept"), [
+    ((100, 200, 150, 250), False),  # inside, on the outer box's top left corner
+    ((250, 550, 300, 600), False),  # inside, on its bottom right corner
+    ((50, 300, 150, 400), True),  # out on the left
+    ((250, 300, 350, 400), True),  # on the right
+    ((150, 150, 200, 250), True),  # above
+    ((150, 550, 200, 650), True),  # below
+])
+def test_only_a_box_wholly_inside_another_is_dropped(box, kept):
+    """On a page where nothing changed, moves() returns the boxes it keeps: the outer one, and the other one unless it lies inside."""
+    page = Image.new("RGB", (400, 700), "white")
+    outer = (100, 200, 300, 600)
+    assert [change[1] for change in shots_compare.moves(page, page, [outer, box])] == ([outer, box] if kept else [outer])
