@@ -15,6 +15,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import shots_compare as compare
+from .shots import result_problems
 
 STYLE = """
 :root{color-scheme:light;--ink:#1f2328;--muted:#59636e;--line:#d1d9e0;--bg:#f6f8fa;--new:#b42318;--newbg:#fee4e2}
@@ -61,8 +62,6 @@ def write(output, results, info, publish=False):
     links = {files["pair"]: files["pair"] for files in pictures}
     if publish:
         links = push(output, list(links), info["root"])
-    from .shots import result_problems
-
     problems = [(result, problem) for result in results for problem in result_problems(result)]
     (output / "index.html").write_text(page(results, shown, pictures, problems, info, sheets=names), encoding="utf-8")
     (output / "proof.md").write_text(proof(results, shown, pictures, problems, info, links=links), encoding="utf-8")
@@ -81,7 +80,8 @@ def save(output, number, result):
         return {"after": f"{stem}-after.png", "pair": f"{stem}-pair.png", "crops": []}
     before = Image.open(result.files["old"]).convert("RGB")
     names = {"before": f"{stem}-before.png", "after": f"{stem}-after.png", "pair": f"{stem}-pair.png", "crops": []}
-    compare.framed(before, [box_on(box, before) for box in result.boxes]).save(output / names["before"], optimize=True)
+    inside = [(box[0], min(box[1], before.height), min(box[2], before.width), min(box[3], before.height)) for box in result.boxes]
+    compare.framed(before, inside).save(output / names["before"], optimize=True)
     compare.framed(after, result.boxes).save(output / names["after"], optimize=True)
     rows = []
     for index, (left, right) in enumerate(compare.crops(before, after, result.boxes), start=1):
@@ -92,11 +92,6 @@ def save(output, number, result):
         rows.append(compare.side_by_side(left, right))
     compare.stack(rows).save(output / names["pair"], optimize=True)
     return names
-
-
-def box_on(box, image):
-    """Return box kept inside image: a page that grew has a frame reaching past the shorter picture."""
-    return (box[0], min(box[1], image.height), min(box[2], image.width), min(box[3], image.height))
 
 
 def figure(caption, src, alt):
@@ -184,8 +179,6 @@ def proof(results, shown, pictures, problems, info, *, links):
 def record(results, pictures, shown, info):
     """Return the shots.json content: the run and every screen with its state, frames, problems and pictures."""
     files = {id(result): names for result, names in zip(shown, pictures)}
-    from .shots import result_problems
-
     return {**info, "screens": [{
         "name": result.screen.name, "path": result.screen.path, "width": result.screen.width, "language": result.screen.language,
         "click": list(result.screen.click), "state": result.state, "frames": [list(box) for box in result.boxes],
