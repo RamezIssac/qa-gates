@@ -64,8 +64,8 @@ def write(output, results, info, publish=False):
     from .shots import result_problems
 
     problems = [(result, problem) for result in results for problem in result_problems(result)]
-    (output / "index.html").write_text(page(results, shown, pictures, problems, info, names), encoding="utf-8")
-    (output / "proof.md").write_text(proof(results, shown, pictures, problems, info, links), encoding="utf-8")
+    (output / "index.html").write_text(page(results, shown, pictures, problems, info, sheets=names), encoding="utf-8")
+    (output / "proof.md").write_text(proof(results, shown, pictures, problems, info, links=links), encoding="utf-8")
     (output / "shots.json").write_text(json.dumps(record(results, pictures, shown, info), indent=1, ensure_ascii=False), encoding="utf-8")
     return [output / "index.html", *(output / name for name in names), output / "proof.md", output / "shots.json"]
 
@@ -121,7 +121,7 @@ def screen_section(number, result, files):
     return "".join(parts) + "</section>"
 
 
-def page(results, shown, pictures, problems, info, sheets):
+def page(results, shown, pictures, problems, info, *, sheets):
     """Return index.html: counts, changed screens, problems, screens that were not steady, then the unchanged count."""
     by_state = {state: [result for result in results if result.state == state] for state in ("changed", "new screen", "not steady", "failed", "unchanged")}
     new = sum(problem["new"] for _, problem in problems)
@@ -130,7 +130,8 @@ def page(results, shown, pictures, problems, info, sheets):
     body = [f"<h1>Screens before and after</h1><p class=\"meta\">{escape(meta(info))}</p>",
             '<ul class="counts">' + "".join(f"<li><b>{value}</b>{label}</li>" for label, value in counts) + "</ul>",
             f'<p class="note">One picture of every change: {", ".join(f'<a href="{escape(name)}">{escape(name)}</a>' for name in sheets) or "none"}.</p>',
-            "<h2>Changed screens</h2>" if shown else "<h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>"]
+            "<h2>Changed screens</h2><p class=\"note\">A red frame marks the pixels that differ. A frame that runs to the bottom "
+            "means the page moved or grew from there.</p>" if shown else "<h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>"]
     body += [screen_section(number, result, files) for number, (result, files) in enumerate(zip(shown, pictures), start=1)]
     body.append(problem_table(problems))
     for state, text in (("failed", "These screens could not be opened on the new version."),
@@ -162,7 +163,7 @@ def meta(info):
     return f"{info['base_ref']} ({info['base'][:12]}) against the working copy at {info['head'][:12]}, {day}, {info['seconds']} s"
 
 
-def proof(results, shown, pictures, problems, info, links):
+def proof(results, shown, pictures, problems, info, *, links):
     """Return the pull request's Proof section: the counts, then one captioned before-and-after picture per changed screen."""
     pages = len({result.screen.name for result in results})
     widths = " and ".join(str(width) for width in info["widths"])

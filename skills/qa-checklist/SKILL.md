@@ -91,6 +91,7 @@ Repeat until every survivor is killed or named equivalent. Record coverage and k
 
 ## 5. proof
 
+- With a `shots` table in the project's settings: take the before and after pictures with `qa-gates shots --base <base>` (`--publish` on a public repository), look once at `proofs/shots/sheet.png`, and paste `proofs/shots/proof.md` into the PR text as its Proof section. See [Before and after pictures](../../docs/shots.md).
 - With the `proof-of-work` skill installed: invoke it. Add the numbers from steps 3 and 4 and the ticked checklist.
 - With a project proof convention: follow it, with the same numbers.
 - With neither: save the ticked checklist to a file and write the minimal page:
