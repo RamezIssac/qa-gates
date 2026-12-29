@@ -68,7 +68,7 @@ def build_parser():
 
     add_report_command(commands)
     add_checklist_commands(commands)
-    pictures = commands.add_parser("shots", help="before and after pictures of the screens in [tool.qa-gates.shots], changed ones framed")
+    pictures = commands.add_parser("shots", help="before and after pictures of the screens in [tool.qa-gates.shots], changed ones marked")
     pictures.add_argument("--base", required=True, help="ref the old version is taken from (its merge base with HEAD)")
     pictures.add_argument("--output", default="proofs/shots", help="folder for index.html, sheet.png, proof.md and shots.json")
     pictures.add_argument("--publish", action="store_true", help="push proof.md's pictures to <branch>-proofs on GitHub and link them")

@@ -113,12 +113,12 @@ def test_crop_box_keeps_space_around_and_stays_inside():
     assert shots_compare.crop_box((0, 0, 1440, 5000), (1440, 5000))[3] == shots_compare.MAX_CROP_HEIGHT
 
 
-def test_crops_are_framed_and_cover_the_same_area():
-    """Both crops of a change are the same size and carry the red frame."""
+def test_crops_are_marked_and_cover_the_same_area():
+    """Both crops of a change are the same size and carry the red mark."""
     before, after = page((900, 900)), painted(page((900, 900)), (400, 400, 450, 450))
-    (left, right), = shots_compare.crops(before, after, shots_compare.moves(before, after, [(400, 400, 450, 450)]))
-    assert left.size == right.size == (640, 240)
-    assert shots_compare.FRAME in {color for _, color in left.getcolors(10_000)}
+    (left, right, group), = shots_compare.crops(before, after, shots_compare.moves(before, after, [(400, 400, 450, 450)]))
+    assert left.size == right.size == (640, 240) and len(group) == 1
+    assert shots_compare.MARK in {color for _, color in left.getcolors(10_000)}
 
 
 def test_sheets_split_when_too_tall():
@@ -171,7 +171,7 @@ INFO = {"base_ref": "origin/main", "base": "a" * 40, "head": "b" * 40, "root": "
 
 
 def test_output_folder(tmp_path):
-    """A changed screen gets framed full pages, crops, a pair picture, a sheet, the proof section and the record."""
+    """A changed screen gets marked full pages, crops, a pair picture, a sheet, the proof section and the record."""
     results = [result("changed", tmp_path, [(40, 50, 90, 70)], new=Shot(200, wide=5)), result("unchanged", tmp_path),
                result("not steady", tmp_path, [(1, 1, 2, 2)])]
     out = tmp_path / "out"
@@ -294,13 +294,35 @@ def test_crop_box_edges():
     assert widened == (380, 352, 1020, 592) and all(isinstance(value, int) for value in widened)
 
 
-def test_frame_lines_sit_on_the_box_edges():
-    """The frame is FRAME_WIDTH thick and its last line lies on the box's last pixel; a one-pixel-high box still gets a line."""
-    boxed = shots_compare.framed(page(), [(10, 10, 60, 60)])
-    assert boxed.getpixel((59, 30)) == shots_compare.FRAME and boxed.getpixel((60, 30)) == (255, 255, 255)
-    assert boxed.getpixel((12, 30)) == shots_compare.FRAME and boxed.getpixel((13 + shots_compare.FRAME_WIDTH, 30)) == (255, 255, 255)
-    assert shots_compare.framed(page(), [(10, 10, 20, 11)]).getpixel((15, 10)) == shots_compare.FRAME
-    assert shots_compare.framed(page(), [(10, 10, 20, 11)]).getpixel((15, 14)) == (255, 255, 255)
+def test_the_mark_lies_under_and_beside_the_change_not_on_it():
+    """The line sits two rows under the box over its columns, a box taller than 2 * TILE gets a bar left of it, a narrow box a line ARROW wide."""
+    marked = shots_compare.marked(page(), [(40, 10, 60, 22)])
+    under = 22 + 2
+    assert marked.getpixel((40, under)) == marked.getpixel((59, under + shots_compare.MARK_WIDTH - 1)) == shots_compare.MARK
+    assert marked.getpixel((50, under - 1)) == marked.getpixel((60, under)) == marked.getpixel((50, under + shots_compare.MARK_WIDTH)) == (255, 255, 255)
+    assert marked.crop((40, 10, 60, 22)).getcolors() == [(240, (255, 255, 255))]
+    tall = shots_compare.marked(page(), [(40, 100, 60, 150)])
+    assert tall.getpixel((40 - 2 - shots_compare.MARK_WIDTH, 100)) == tall.getpixel((37, 149)) == shots_compare.MARK
+    assert tall.getpixel((38, 120)) == tall.getpixel((34, 120)) == (255, 255, 255)
+    narrow = shots_compare.marked(page(), [(50, 10, 51, 11)])
+    assert sum(narrow.getpixel((x, 13)) == shots_compare.MARK for x in range(400)) == shots_compare.ARROW
+
+
+def test_the_mark_goes_above_at_the_bottom_and_right_at_the_left_edge():
+    """A change on the last rows is marked above it; a tall change at the left edge gets its bar on the right."""
+    low = shots_compare.marked(page(), [(40, 590, 60, 600)])
+    assert low.getpixel((50, 590 - 2 - shots_compare.MARK_WIDTH)) == shots_compare.MARK and low.getpixel((50, 595)) == (255, 255, 255)
+    edge = shots_compare.marked(page(), [(0, 100, 30, 150)])
+    assert edge.getpixel((32, 120)) == shots_compare.MARK and edge.getpixel((0, 120)) == (255, 255, 255)
+
+
+def test_an_empty_box_gets_an_arrow_in_the_margin():
+    """The side without an added or removed part gets an arrow pointing at its row from the left, from the right at the left edge."""
+    left = shots_compare.marked(page(), [(100, 50, 200, 50)])
+    assert left.getpixel((100 - shots_compare.MARK_WIDTH - 1, 50)) == shots_compare.MARK
+    assert left.getpixel((100, 50)) == left.getpixel((150, 50)) == (255, 255, 255)
+    right = shots_compare.marked(page(), [(0, 50, 200, 50)])
+    assert right.getpixel((200 + shots_compare.MARK_WIDTH + 1, 50)) == shots_compare.MARK and right.getpixel((5, 50)) == (255, 255, 255)
 
 
 def banded(height, offset=0, inserted=0):
@@ -338,7 +360,7 @@ def test_without_a_move_the_frame_stays():
 def test_the_part_past_the_shorter_picture_is_gray():
     """A crop reaching past the end of the shorter picture shows the page's light gray, not black."""
     before, after = page((300, 300)), painted(page((300, 500)), (0, 400, 300, 420))
-    left, _ = shots_compare.crops(before, after, shots_compare.moves(before, after, shots_compare.frames(before, after)))[0]
+    left, _, _ = shots_compare.crops(before, after, shots_compare.moves(before, after, shots_compare.frames(before, after)))[0]
     assert left.getpixel((left.width // 2, left.height - 2)) == shots_compare.GRAY
 
 
@@ -389,11 +411,11 @@ def test_a_fixed_sidebar_on_a_page_that_grew():
     assert shots_compare.moves(before, after, shots_compare.frames(before, after)) == [((40, 100, 300, 100), (40, 100, 300, 140), 40)]
 
 
-def test_a_crop_below_a_long_move_holds_both_frames():
+def test_a_crop_below_a_long_move_holds_both_marks():
     """After a move of 100 rows the before crop still starts above the before frame."""
     before, after = banded(800, offset=100), painted(banded(800, offset=100, inserted=100), (100, 300, 130, 310))
     changes = shots_compare.moves(before, after, shots_compare.frames(before, after))
     old_box, new_box, dy = changes[-1]
     assert dy == 100 and old_box[1] == 200 and new_box[1] == 300
-    left, right = shots_compare.crops(before, after, changes[-1:])[0]
-    assert shots_compare.FRAME in {color for _, color in left.getcolors(100_000)}
+    left, _, _ = shots_compare.crops(before, after, changes[-1:])[0]
+    assert shots_compare.MARK in {color for _, color in left.getcolors(100_000)}

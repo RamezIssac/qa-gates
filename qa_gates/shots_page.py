@@ -89,15 +89,17 @@ def save(output, number, result):
         before = Image.open(result.files["old"]).convert("RGB")
     names = {"before": f"{stem}-before.png", "after": f"{stem}-after.png", "pair": f"{stem}-pair.png", "crops": [], "labels": labels}
     changes = compare.moves(before, after, result.boxes)
-    compare.framed(before, [change[0] for change in changes]).save(output / names["before"], optimize=True)
-    compare.framed(after, [change[1] for change in changes]).save(output / names["after"], optimize=True)
+    compare.marked(before, [change[0] for change in changes]).save(output / names["before"], optimize=True)
+    compare.marked(after, [change[1] for change in changes]).save(output / names["after"], optimize=True)
     rows = []
-    for index, ((left, right), (_, box, dy)) in enumerate(zip(compare.crops(before, after, changes), changes), start=1):
+    for index, (left, right, group) in enumerate(compare.crops(before, after, changes), start=1):
         crop = (f"{stem}-change-{index}-before.png", f"{stem}-change-{index}-after.png")
         left.save(output / crop[0], optimize=True)
         right.save(output / crop[1], optimize=True)
+        box, dy = compare.union(change[1] for change in group), next((change[2] for change in reversed(group) if change[2]), 0)
+        marks = f"{len(group)} marks, " if len(group) > 1 else ""
         moved = f"the rest moved {'down' if dy > 0 else 'up'} by {abs(dy)} px" if dy else ""
-        names["crops"].append((*crop, f"x {box[0]} to {box[2]}, y {box[1]} to {box[3]}", moved))
+        names["crops"].append((*crop, f"{marks}x {box[0]} to {box[2]}, y {box[1]} to {box[3]}", moved))
         rows.append(compare.side_by_side(left, right, labels=labels))
     compare.stack(rows).save(output / names["pair"], optimize=True)
     return names
@@ -122,7 +124,7 @@ def screen_section(number, result, files):
     if result.state == "new screen":
         parts.append(f'<div class="pair">{figure("After", files["after"], screen.title)}</div>')
     else:
-        parts.append(f'<details class="full"><summary>Full pages, changes framed</summary><div class="pair">'
+        parts.append(f'<details class="full"><summary>Full pages, changes marked</summary><div class="pair">'
                      f'{figure(first, files["before"], f"{screen.title} {first}")}{figure(second, files["after"], f"{screen.title} {second}")}</div></details>')
     return "".join(parts) + "</section>"
 
@@ -136,8 +138,8 @@ def page(results, shown, pictures, problems, info, *, sheets):
     body = [f"<h1>Screens before and after</h1><p class=\"meta\">{escape(meta(info))}</p>",
             '<ul class="counts">' + "".join(f"<li><b>{value}</b>{label}</li>" for label, value in counts) + "</ul>",
             '<p class="note">One picture of every change: ' + (", ".join(f'<a href="{escape(name)}">{escape(name)}</a>' for name in sheets) or "none") + ".</p>",
-            "<h2>Changed screens</h2><p class=\"note\">A red frame marks the pixels that differ. A frame that runs to the bottom "
-            "means the page moved or grew from there.</p>" if shown else "<h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>"]
+            "<h2>Changed screens</h2><p class=\"note\">A red line under a change marks it, with a bar down its left side when it is "
+            "taller than a line. A red arrow on one side shows where the other side added or removed something.</p>" if shown else "<h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>"]
     sections = [screen_section(number, result, files) for number, (result, files) in enumerate(zip(shown, pictures), start=1)]
     body += [section for result, section in zip(shown, sections) if result.state != "not steady"]
     body.append(problem_table(problems))
@@ -146,7 +148,7 @@ def page(results, shown, pictures, problems, info, *, sheets):
         body.append(f'<h2>Failed</h2><p class="note">These screens could not be opened on the new version.</p><ul class="plain">{items}</ul>')
     if by_state["not steady"]:
         body.append('<h2>Not steady</h2><p class="note">These screens differed from themselves when taken twice, '
-                    "so a difference there proves nothing. The frame shows where.</p>")
+                    "so a difference there proves nothing. The red mark shows where.</p>")
         body += [section for result, section in zip(shown, sections) if result.state == "not steady"]
     unchanged = "".join(f"<li>{escape(result.screen.title)}</li>" for result in by_state["unchanged"])
     body.append(f"<h2>Unchanged</h2><p>{len(by_state['unchanged'])} screens look the same before and after, pixel for pixel.</p>"
@@ -183,7 +185,7 @@ def proof(results, shown, pictures, problems, info, *, links):
              f"{len(new)} new problems.", ""]
     for number, (result, files) in enumerate(zip(shown, pictures), start=1):
         moved = "; ".join(crop[3] for crop in files["crops"] if crop[3])
-        what = "new screen" if result.state == "new screen" else "before on the left, after on the right, each change framed in red" + (f"; {moved}" if moved else "")
+        what = "new screen" if result.state == "new screen" else "before on the left, after on the right, each change marked in red" + (f"; {moved}" if moved else "")
         lines += [f"**{number}. {result.screen.title}**: {what}.", "", f"![{result.screen.title}, before and after]({links[files['pair']]})", ""]
     if new:
         lines += ["| Screen | New problem | Detail |", "|---|---|---|"]
