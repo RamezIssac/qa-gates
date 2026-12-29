@@ -1,6 +1,7 @@
 """Which differences of a moved page get a mark: lines the browser rounded to whole pixels and redrawn edges do not, real changes do."""
 
-from PIL import Image, ImageDraw, ImageFont
+import pytest
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from qa_gates import shots, shots_compare, shots_page
 from qa_gates.shots_browser import Shot
@@ -191,4 +192,128 @@ def test_a_picture_with_several_marks_names_them_and_the_last_move(tmp_path):
     after.save(files["new"])
     result = shots.Result(shots.Screen("/", "/", 500), "changed", Shot(200), Shot(200), files, shots_compare.frames(before, after))
     (_, _, place, moved), = shots_page.save(tmp_path, 1, result)["crops"]
-    assert place.startswith("2 marks, x ") and moved in ("the rest moved down by 34 px", "the rest moved down by 35 px")
+    box = shots_compare.union(change[1] for change in changes(before, after))
+    assert place == f"2 marks, x {box[0]} to {box[2]}, y {box[1]} to {box[3]}"
+    assert moved in ("the rest moved down by 34 px", "the rest moved down by 35 px")
+
+
+def test_a_faded_line_on_a_page_where_nothing_moved_is_marked():
+    """Redrawn edges are forgiven only where something moved: a line faded to half its colour in place is a change."""
+    half = tuple((ink + ground) // 2 for ink, ground in zip(INK, GROUND))
+    (old_box, new_box, dy), = changes(code(LINES), code(LINES, ink={6: half}))
+    assert (new_box[1], new_box[3], dy) == (*glyphs(6), 0) and old_box == new_box
+
+
+@pytest.mark.parametrize(("pixel", "own", "side", "found"), [
+    ((128, 128, 128), (0, 0, 0), (255, 255, 255), True),  # half of each
+    ((200, 200, 200), (0, 0, 0), (100, 100, 100), False),  # past the side colour
+    ((100, 50, 0), (100, 0, 0), (100, 100, 0), True),  # a channel the two share keeps its value
+    ((103, 50, 0), (100, 0, 0), (100, 100, 0), True),  # give or take LEVELS
+    ((104, 50, 0), (100, 0, 0), (100, 100, 0), False),
+    ((150, 49, 0), (100, 0, 0), (200, 100, 0), True),  # shares 0.47 to 0.53 and 0.46 to 0.52 overlap
+    ((150, 56, 0), (100, 0, 0), (200, 100, 0), True),  # they touch at 0.53
+    ((150, 57, 0), (100, 0, 0), (200, 100, 0), False),  # one share for every channel
+])
+def test_a_mix_takes_one_share_of_the_side_colour_in_every_channel(pixel, own, side, found):
+    """mixed() is True when one share of side, the same in every channel within LEVELS, turns own into pixel."""
+    assert shots_compare.mixed(pixel, own, side) is found
+
+
+def grid():
+    """Return a 5 by 5 picture whose pixels all differ, none a mix of two neighbours."""
+    image = Image.new("RGB", (5, 5))
+    image.putdata([((x * 60 + y * 20) % 256, (y * 60 + x * 15) % 256, (x * y * 40 + 30) % 256) for y in range(5) for x in range(5)])
+    return image
+
+
+def mixed_with(image, pixel, side):
+    """Return a copy of image with pixel set halfway to the colour of the pixel at side."""
+    copy = image.copy()
+    copy.putpixel(pixel, tuple((own + other) // 2 for own, other in zip(image.getpixel(pixel), image.getpixel(side))))
+    return copy
+
+
+@pytest.mark.parametrize(("pixel", "side", "old_box", "found"), [
+    ((2, 2), (2, 1), (0, 1, 5, 4), True),  # above
+    ((2, 2), (2, 3), (0, 1, 5, 4), True),  # below
+    ((2, 2), (1, 2), (0, 1, 5, 4), True),  # left
+    ((2, 2), (3, 2), (0, 1, 5, 4), True),  # right
+    ((2, 2), (3, 3), (0, 1, 5, 4), False),  # a corner is no neighbour
+    ((2, 1), (2, 0), (0, 0, 5, 5), True),  # the first row's neighbour above
+    ((2, 3), (2, 4), (0, 0, 5, 5), True),  # the last row's neighbour below
+    ((1, 2), (0, 2), (0, 0, 5, 5), True),
+    ((3, 2), (4, 2), (0, 0, 5, 5), True),
+    ((2, 2), (3, 3), (0, 3, 5, 5), True),  # rows outside old_box are not looked at
+])
+def test_a_redrawn_edge_mixes_each_changed_pixel_with_an_old_neighbour(pixel, side, old_box, found):
+    """redrawn() is True when every changed pixel in the rows of old_box mixes its old colour with one above, below, left or right of it."""
+    before = grid()
+    assert shots_compare.redrawn(before, mixed_with(before, pixel, side), old_box, old_box[1]) is found
+
+
+def moving(moves, shift=2):
+    """Return (old_rows, new_rows, pairs) for rows 10 px apart, pair index moved by moves[index] px, new indices shift ahead."""
+    old_rows = [10 * index for index in range(len(moves) + 1)]
+    new_rows = [*range(-shift, 0), *(row + move for row, move in zip(old_rows, [*moves, moves[-1]]))]
+    return old_rows, new_rows, [(index, index + shift) for index in range(len(moves))]
+
+
+@pytest.mark.parametrize(("moves", "spans"), [
+    ([17, 18, 17, 18, 17], []),  # a line height of 17.14 px rounded to whole pixels
+    ([17, 18, 19], [(1, 2, 3, 4)]),  # a third value: a taller line height
+    ([5, 0, 0], [(0, 1, 2, 3)]),  # a change at the first pair
+    ([0, 0, 2, 2, 0, 0], [(1, 4, 3, 6)]),  # moved alone and back: one span
+    ([0, 2, 0, 2], [(0, 2, 2, 4), (2, 3, 4, 5)]),
+])
+def test_regrown_finds_the_moves_that_are_not_rounding(moves, spans):
+    """regrown() returns a span where the move steps by more than a pixel or to a third value, one span for a move away and back."""
+    assert shots_compare.regrown(*moving(moves)) == spans
+
+
+def test_spans_under_a_tile_apart_on_both_sides_join():
+    """Spans 15 rows apart join; 16 rows apart, TILE, they stay two."""
+    old_rows, new_rows = [0, 3, 5, 10, 25, 30, 46, 50], [0, 10, 25, 30, 46, 50]
+    assert shots_compare.joined([(2, 3, 0, 1), (4, 5, 2, 3), (6, 7, 4, 5)], old_rows, new_rows) == [(2, 5, 0, 3), (6, 7, 4, 5)]
+
+
+@pytest.mark.parametrize(("box", "groups"), [
+    ((1639, 1000, 1739, 1010), [2]),  # the crop areas overlap by one column
+    ((1640, 1000, 1740, 1010), [1, 1]),  # they touch on the right
+    ((360, 1000, 460, 1010), [1, 1]),  # on the left
+    ((361, 1000, 461, 1010), [2]),
+    ((1000, 1239, 1100, 1249), [2]),
+    ((1000, 1240, 1100, 1250), [1, 1]),  # below
+    ((1000, 760, 1100, 770), [1, 1]),  # above
+    ((1000, 1150, 1100, 1904), [2]),  # together PAD and MAX_CROP_HEIGHT tall
+    ((1000, 1150, 1100, 1905), [1, 1]),  # one row taller
+])
+def test_changes_share_a_picture_when_their_crop_areas_overlap(box, groups):
+    """A change at (1000, 1000, 1100, 1010) has the crop area (735, 952, 1375, 1192); a second change joins its picture when their areas share a pixel."""
+    page = Image.new("RGB", (3000, 3000), "white")
+    first = (1000, 1000, 1100, 1010)
+    assert [len(group) for *_, group in shots_compare.crops(page, page, [(first, first, 0), (box, box, 0)])] == groups
+
+
+def test_the_page_and_the_proof_name_the_marks(tmp_path):
+    """index.html explains the marks, proof.md says each change is marked and how the rest moved; the full before page marks the before side."""
+    after_lines = [*LINES[:5], '    "empty_group_row": null,', *LINES[5:]]
+    pictures = {"old": code(LINES), "new": code(after_lines), "again": code(LINES, ink={3: (255, 0, 0)})}
+    for name, picture in pictures.items():
+        picture.save(tmp_path / f"{name}.png")
+    files = {name: tmp_path / f"{name}.png" for name in pictures}
+    found = changes(pictures["old"], pictures["new"])
+    results = [shots.Result(shots.Screen("home", "/", 500), "changed", Shot(200), Shot(200), files, shots_compare.frames(pictures["old"], pictures["new"])),
+               shots.Result(shots.Screen("new", "/new/", 500), "new screen", Shot(200), Shot(200), files),
+               shots.Result(shots.Screen("flaky", "/flaky/", 500), "not steady", Shot(200), Shot(200), files,
+                            shots_compare.frames(pictures["old"], pictures["again"]), unsteady="old")]
+    output = tmp_path / "out"
+    shots_page.write(output, results, {"base_ref": "base", "base": "a" * 40, "head": "b" * 40, "root": ".", "widths": [500], "seconds": 0})
+    page, proof = (output / "index.html").read_text(), (output / "proof.md").read_text()
+    assert ("A red line under a change marks it, with a bar down its left side when it is taller than 32 px. "
+            "A red arrow on one side shows where the other side added or removed something.</p>") in page
+    assert "so a difference there proves nothing. The red mark shows where.</p>" in page
+    assert f"each change marked in red; the rest moved down by {found[0][2]} px." in proof and ": new screen." in proof
+    before = Image.open(next(path for path in (output / "img").glob("01-*-before.png") if "-change-" not in path.name)).convert("RGB")
+    assert ImageChops.difference(before, shots_compare.marked(pictures["old"], [found[0][0]])).getbbox() is None
+    (*_, moved), = shots_page.save(output, 9, results[2])["crops"]
+    assert moved == ""
