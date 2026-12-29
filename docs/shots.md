@@ -31,7 +31,7 @@ The folder `proofs/shots/` (`--output` to change it):
 | `proof.md` | The pull request's Proof section: the counts and one captioned before and after picture per changed screen. |
 | `shots.json` | The run and every screen: state, frames, HTTP status, problems, picture files. |
 
-`--publish` pushes the pictures `proof.md` embeds to the branch `<branch>-proofs` on the GitHub `origin`, writes their `https://github.com/<owner>/<repo>/blob/<branch>-proofs/...?raw=true` links into `proof.md` and checks that each answers 200. Without it nothing leaves the machine.
+`--publish` pushes the pictures `proof.md` embeds to the branch `<branch>-proofs` on the GitHub `origin`, writes their `https://github.com/<owner>/<repo>/blob/<branch>-proofs/...?raw=true` links into `proof.md` and checks that each answers 200. Without it nothing leaves the machine. The link check reads without a login: `--publish` suits public repositories; on a private one the files are written and the check stops the run.
 
 The terminal prints the screens, the pictures, the seconds, the changed screens by name, the problems and the files written. The exit code is 0 with or without changed screens, 1 when a prepare command fails, a server does not start, the login fails, a listed page or click target cannot be opened on the new version, or a copy read a file from the working copy, and 2 without the `shots` extra.
 
@@ -83,7 +83,7 @@ pages = [
 
 - A screen missing from the list is not seen.
 - A changed number on a page shows as a difference.
-- Below a move, a difference under 16 rows high is not framed: charts redraw a few rows differently after they move.
+- A chart that moved can redraw a few rows differently: those rows get their own small frame.
 - The server's clock stands still only in Python processes: a time from the database server or from another language still moves.
 - A fault that needs special data needs that data in the project's demo data.
 - Both copies run on the interpreter and packages of the working copy: a change to the requirements shows only after they are installed.

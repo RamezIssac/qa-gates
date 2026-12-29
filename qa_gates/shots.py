@@ -227,8 +227,13 @@ def prepare(side, commands):
         with side.log.open("a", encoding="utf-8") as log:
             log.write(f"$ {command}\n")
             log.flush()
-            done = subprocess.run(command, shell=True, cwd=side.copy, env=side.env, stdout=log, stderr=subprocess.STDOUT, check=False)
-        if done.returncode:
+            process = subprocess.Popen(command, shell=True, cwd=side.copy, env=side.env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                code = process.wait()
+            except BaseException:
+                end(process)
+                raise
+        if code:
             raise Failure(f"prepare failed in the {side.name} copy: {command}\n{tail(side.log)}")
 
 
@@ -256,14 +261,13 @@ def start(side, command, stack):
 
 
 def end(process):
-    """Stop the process group the run started: SIGTERM, then SIGKILL after 10 seconds."""
+    """Stop the process group the run started: SIGTERM, then SIGKILL to what is left of it after the leader or 10 seconds."""
     with suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
-        try:
+        with suppress(subprocess.TimeoutExpired):
             process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 def tail(path, lines=15):

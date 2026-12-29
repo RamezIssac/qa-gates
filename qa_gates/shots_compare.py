@@ -147,11 +147,13 @@ def box_moves(before, after, box):
     same = [0 <= row - dy < len(old) and new[row] == old[row - dy] or row < len(old) and new[row] == old[row] for row in range(bottom)]
     found = []
     for first, last in runs(same, box[1], bottom):
-        moved = first - dy >= box[1] and any(same[box[1]:first])
-        if moved and last - first < TILE:  # a chart redrawn after the move differs in a few rows
-            continue
-        old_top = first - dy if moved else first
-        found.append(((left, old_top, right, max(old_top, last - dy)), (left, first, right, last), dy))
+        old_top = first - dy if first - dy >= box[1] and any(same[box[1]:first]) else first
+        old_box, new_box = (left, old_top, right, max(old_top, last - dy)), (left, first, right, last)
+        if old_box[3] > old_box[1] and old_box[3] <= before.height:
+            columns = changed_mask(before.crop(old_box), after.crop(new_box)).getbbox()
+            if columns:
+                old_box, new_box = ((left + columns[0], *found_box[1:2], left + columns[2], found_box[3]) for found_box in (old_box, new_box))
+        found.append((old_box, new_box, dy))
     return found
 
 
@@ -160,7 +162,7 @@ def crops(before, after, changes):
     size = (max(before.width, after.width), max(before.height, after.height))
     pairs = []
     for old_box, new_box, _ in changes:
-        area = crop_box((min(old_box[0], new_box[0]), new_box[1], max(old_box[2], new_box[2]), max(old_box[3], new_box[3])), size)
+        area = crop_box((min(old_box[0], new_box[0]), min(old_box[1], new_box[1]), max(old_box[2], new_box[2]), max(old_box[3], new_box[3])), size)
         pairs.append(tuple(padded(framed(image, [box]), size).crop(area) for image, box in ((before, old_box), (after, new_box))))
     return pairs
 

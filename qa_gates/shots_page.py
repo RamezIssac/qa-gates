@@ -63,12 +63,13 @@ def write(output, results, info, publish=False):
     for name, sheet in zip(names, sheets):
         sheet.save(output / name, optimize=True)
     links = {files["pair"]: files["pair"] for files in pictures}
-    if publish:
-        links = push(output, list(links), info["root"])
     problems = [(result, problem) for result in results for problem in result_problems(result)]
     (output / "index.html").write_text(page(results, pictured, saved, problems, info, sheets=names), encoding="utf-8")
     (output / "proof.md").write_text(proof(results, shown, pictures, problems, info, links=links), encoding="utf-8")
     (output / "shots.json").write_text(json.dumps(record(results, saved, pictured, info), indent=1, ensure_ascii=False), encoding="utf-8")
+    if publish:
+        links = push(output, list(links), info["root"])
+        (output / "proof.md").write_text(proof(results, shown, pictures, problems, info, links=links), encoding="utf-8")
     return [output / "index.html", *(output / name for name in names), output / "proof.md", output / "shots.json"]
 
 
@@ -134,7 +135,7 @@ def page(results, shown, pictures, problems, info, *, sheets):
               ("new problems", new), ("not steady", len(by_state["not steady"])), ("unchanged", len(by_state["unchanged"]))]
     body = [f"<h1>Screens before and after</h1><p class=\"meta\">{escape(meta(info))}</p>",
             '<ul class="counts">' + "".join(f"<li><b>{value}</b>{label}</li>" for label, value in counts) + "</ul>",
-            f'<p class="note">One picture of every change: {", ".join(f'<a href="{escape(name)}">{escape(name)}</a>' for name in sheets) or "none"}.</p>',
+            '<p class="note">One picture of every change: ' + (", ".join(f'<a href="{escape(name)}">{escape(name)}</a>' for name in sheets) or "none") + ".</p>",
             "<h2>Changed screens</h2><p class=\"note\">A red frame marks the pixels that differ. A frame that runs to the bottom "
             "means the page moved or grew from there.</p>" if shown else "<h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>"]
     sections = [screen_section(number, result, files) for number, (result, files) in enumerate(zip(shown, pictures), start=1)]

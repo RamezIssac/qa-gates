@@ -89,6 +89,7 @@ class Camera:
             visit(page, base, screen, shot, busy)
             if not shot.error:
                 page.clock.pause_at(self.start / 1000 + PAUSE / 1000)
+                page.clock.run_for(3000)  # timers that pause_at fired once and that chain more run to their end
                 page.wait_for_timeout(100)
                 shot.wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 page.screenshot(path=str(target), full_page=True, animations="disabled", caret="hide")

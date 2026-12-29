@@ -375,11 +375,11 @@ def test_the_copies_clock_stands_still(tmp_path):
 
 
 def test_a_fixed_sidebar_and_a_change_inside_the_moved_rows():
-    """A column that stays put is left out of the move; 20 rows that differ inside the moved part get a frame, 4 rows do not."""
+    """A column that stays put is left out of the move; each change inside the moved part gets a frame tight to its columns."""
     before = painted(banded(600, offset=100), (0, 0, 40, 600), color=(20, 20, 60))
-    after = painted(banded(600, offset=100, inserted=40), (0, 0, 40, 600), (200, 220, 260, 240), (200, 310, 260, 314), color=(20, 20, 60))
+    after = painted(banded(600, offset=100, inserted=40), (0, 0, 40, 600), (200, 220, 260, 240), (100, 310, 130, 320), color=(20, 20, 60))
     assert shots_compare.moves(before, after, shots_compare.frames(before, after)) == [
-        ((40, 100, 300, 100), (40, 100, 300, 140), 40), ((40, 180, 300, 200), (40, 220, 300, 240), 40)]
+        ((40, 100, 300, 100), (40, 100, 300, 140), 40), ((200, 180, 260, 200), (200, 220, 260, 240), 40), ((100, 270, 130, 280), (100, 310, 130, 320), 40)]
 
 
 def test_a_fixed_sidebar_on_a_page_that_grew():
@@ -387,3 +387,13 @@ def test_a_fixed_sidebar_on_a_page_that_grew():
     before = painted(banded(400, offset=100), (0, 0, 40, 400), color=(20, 20, 60))
     after = painted(banded(440, offset=100, inserted=40), (0, 0, 40, 440), color=(20, 20, 60))
     assert shots_compare.moves(before, after, shots_compare.frames(before, after)) == [((40, 100, 300, 100), (40, 100, 300, 140), 40)]
+
+
+def test_a_crop_below_a_long_move_holds_both_frames():
+    """After a move of 100 rows the before crop still starts above the before frame."""
+    before, after = banded(800, offset=100), painted(banded(800, offset=100, inserted=100), (100, 300, 130, 310))
+    changes = shots_compare.moves(before, after, shots_compare.frames(before, after))
+    old_box, new_box, dy = changes[-1]
+    assert dy == 100 and old_box[1] == 200 and new_box[1] == 300
+    left, right = shots_compare.crops(before, after, changes[-1:])[0]
+    assert shots_compare.FRAME in {color for _, color in left.getcolors(100_000)}
