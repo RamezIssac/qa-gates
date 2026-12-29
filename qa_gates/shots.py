@@ -104,6 +104,7 @@ class Result:
     files: dict
     boxes: list = field(default_factory=list)
     unsteady: str = ""  # the side whose two pictures differ, its boxes in boxes and its second picture in files["again"]
+    error: str = ""  # why a failed screen has no pictures
 
 
 def run(base_ref, output="proofs/shots", publish=False):
@@ -315,7 +316,7 @@ def photograph(camera, sides, screen, folder, login):
 
     files, shots = take_both("")
     if shots["new"].error:
-        return Result(screen, "failed", shots["old"], shots["new"], files)
+        return Result(screen, "failed", shots["old"], shots["new"], files, error=f"the new version could not be opened: {shots['new'].error}")
     if shots["old"].error or shots["old"].status >= 400 > shots["new"].status:
         return Result(screen, "new screen", shots["old"], shots["new"], files)
     images = {name: Image.open(path).convert("RGB") for name, path in files.items()}
@@ -324,8 +325,10 @@ def photograph(camera, sides, screen, folder, login):
         return Result(screen, "unchanged", shots["old"], shots["new"], files)
     again, retaken = take_both("-again")
     for name in sides:
-        moved = [] if retaken[name].error else frames(images[name], Image.open(again[name]).convert("RGB"))
-        if moved or retaken[name].error:
+        if retaken[name].error:
+            return Result(screen, "failed", shots["old"], shots["new"], files, error=f"the {name} version could not be opened again: {retaken[name].error}")
+        moved = frames(images[name], Image.open(again[name]).convert("RGB"))
+        if moved:
             return Result(screen, "not steady", shots["old"], shots["new"], {**files, "again": again[name]}, moved, unsteady=name)
     return Result(screen, "changed", shots["old"], shots["new"], files, boxes)
 
@@ -346,7 +349,7 @@ def summary(results, info, seconds, written):
     pictures = sum(2 + 2 * (result.state in ("changed", "not steady")) for result in results)
     lines = [f"qa-gates shots: {len(results)} screens, {pictures} pictures, {seconds} s, base {info['base'][:12]}"]
     for state, found in count.items():
-        names = "" if state == "unchanged" else ": " + ", ".join(result.screen.title for result in found)
+        names = "" if state == "unchanged" else ": " + ", ".join(result.screen.title + (f" ({result.error})" if result.error else "") for result in found)
         lines.append(f"  {state} {len(found)}{names if found else ''}")
     new = sum(problem["new"] for problem in problems)
     lines.append(f"  problems {len(problems)}: {new} new, {len(problems) - new} were there before")

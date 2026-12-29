@@ -437,3 +437,45 @@ def test_the_shots_command_is_listed_with_its_help(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     assert "shots before and after pictures of the screens in [tool.qa-gates.shots], changed ones marked" in " ".join(capsys.readouterr().out.split())
+
+
+def test_a_screen_whose_pictures_cannot_be_saved_fails_alone(tmp_path, monkeypatch):
+    """A screen whose save raises is failed with the error named, its pictures removed; the other screens and every page file stay, exit code 1."""
+    results = [result("changed", tmp_path, [(40, 50, 90, 70)]) for _ in range(3)]
+    results[1].screen = shots.Screen("/broken/", "/broken/", 390)
+    real = shots_page.save
+
+    def save(output, number, found):
+        names = real(output, number, found)
+        if found.screen.name == "/broken/":
+            raise ValueError("max() iterable argument is empty")
+        return names
+
+    monkeypatch.setattr(shots_page, "save", save)
+    monkeypatch.setattr(config, "load", lambda: type("Settings", (), {"shots": object()}))
+    monkeypatch.setattr(shots, "take", lambda *args: (INFO, results))
+    out = tmp_path / "out"
+    assert shots.run("origin/main", str(out)) == 1
+    assert [found.state for found in results] == ["changed", "failed", "changed"]
+    assert results[1].error == "its pictures could not be saved: ValueError: max() iterable argument is empty"
+    assert sorted({path.name[:2] for path in (out / "img").iterdir()}) == ["01", "02"] and not list((out / "img").glob("*broken*"))
+    assert (out / "sheet.png").exists() and "![/dashboard/ at 390 px, ar, before and after](img/02-dashboard-390-ar-pair.png)" in (out / "proof.md").read_text()
+    assert f"**Failed: /broken/ at 390 px**: {results[1].error}\n" in (out / "proof.md").read_text()
+    assert f"<li>/broken/ at 390 px: {results[1].error}</li>" in (out / "index.html").read_text()
+    assert [screen["error"] for screen in json.loads((out / "shots.json").read_text())["screens"]] == ["", results[1].error, ""]
+
+
+def test_a_side_that_cannot_be_opened_again_fails_the_screen(tmp_path):
+    """A screen that differs and whose second take of one side fails is failed, naming that side and the error."""
+    class Retake:
+        def shoot(self, url, screen, target, state=None):
+            if "-again" in target.name and url.endswith(":1"):
+                return Shot(error="Timeout 30000ms exceeded.")
+            painted(page(), *([(5, 5, 50, 50)] if url.endswith(":2") else [])).save(target)
+            return Shot(200)
+
+    sides = {name: shots.Side(name, tmp_path, {}, tmp_path / "log", port) for name, port in (("old", 1), ("new", 2))}
+    found = shots.photograph(Retake(), sides, SCREEN, tmp_path, {})
+    assert (found.state, found.error) == ("failed", "the old version could not be opened again: Timeout 30000ms exceeded.")
+    found = shots.photograph(Camera({"http://127.0.0.1:1": Shot(200), "http://127.0.0.1:2": Shot(error="Timeout")}), sides, SCREEN, tmp_path, {})
+    assert (found.state, found.error) == ("failed", "the new version could not be opened: Timeout")
