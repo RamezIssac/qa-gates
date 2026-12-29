@@ -203,11 +203,12 @@ def test_a_picture_with_several_marks_names_them_and_the_last_move(tmp_path):
 
 
 def test_a_faded_line_on_a_page_where_nothing_moved_is_marked():
-    """Redrawn edges are forgiven only where something moved: a line faded to half its colour in place is a change, as is a reworded one."""
-    half = tuple((ink + ground) // 2 for ink, ground in zip(INK, GROUND))
-    after_lines = [*LINES[:20], LINES[20].replace("140", "149"), *LINES[21:]]
-    (old_box, new_box, dy), _ = changes(code(LINES), code(after_lines, ink={6: half}))
-    assert (new_box[1], new_box[3], dy) == (*glyphs(6), 0) and old_box == new_box
+    """Redrawn edges are forgiven only where something moved: a rule faded to half its colour in place is a change, as is a reworded line."""
+    before, after = code(LINES), code([*LINES[:20], LINES[20].replace("140", "149"), *LINES[21:]])
+    ImageDraw.Draw(before).line((30, 300, 400, 300), fill=INK)
+    ImageDraw.Draw(after).line((30, 300, 400, 300), fill=tuple((ink + ground) // 2 for ink, ground in zip(INK, GROUND)))
+    (old_box, new_box, dy), _ = changes(before, after)
+    assert (new_box[1], new_box[3], dy) == (300, 301, 0) and old_box == new_box
 
 
 def test_a_line_moved_alone_above_a_redrawn_edge_keeps_its_mark():
@@ -248,7 +249,7 @@ def test_content_is_what_differs_from_the_row_above_the_box():
 
 def test_a_change_that_starts_at_the_box_bottom_belongs_to_the_next_box():
     """box_moves() keeps the changes starting above the box bottom: a reworded line starting on that row is left to its own box."""
-    after_lines = [*LINES[:3], LINES[3].replace("21", "28"), *LINES[4:20], LINES[20].replace("140", "149"), *LINES[21:]]
+    after_lines = [*LINES[:3], "#" * 80, *LINES[4:20], LINES[20].replace("140", "149"), *LINES[21:]]
     before, after = code(LINES), code(after_lines)
     start = shots_compare.box_moves(before, after, (0, 0, 500, 900))[1][0][1]
     assert [len(shots_compare.box_moves(before, after, (0, 0, 500, bottom))) for bottom in (start, start + 1)] == [1, 2]
@@ -270,8 +271,8 @@ def test_a_mix_takes_one_share_of_the_side_colour_in_every_channel(pixel, own, s
 
 
 def grid():
-    """Return a 5 by 5 picture of random colours, none a mix of two others."""
-    shuffle = random.Random(7)
+    """Return a 5 by 5 picture of random colours: half of one and a neighbour, or of one and black, mixes no other pair."""
+    shuffle = random.Random(89)
     image = Image.new("RGB", (5, 5))
     image.putdata([tuple(shuffle.randrange(256) for _ in range(3)) for _ in range(25)])
     return image
@@ -357,6 +358,8 @@ def test_the_page_and_the_proof_name_the_marks(tmp_path):
     files = {name: tmp_path / f"{name}.png" for name in pictures}
     found = changes(pictures["old"], pictures["new"])
     results = [shots.Result(shots.Screen("home", "/", 500), "changed", Shot(200), Shot(200), files, shots_compare.frames(pictures["old"], pictures["new"])),
+               shots.Result(shots.Screen("red", "/red/", 500), "changed", Shot(200), Shot(200), {"old": files["old"], "new": files["again"]},
+                            shots_compare.frames(pictures["old"], pictures["again"])),
                shots.Result(shots.Screen("new", "/new/", 500), "new screen", Shot(200), Shot(200), files),
                shots.Result(shots.Screen("flaky", "/flaky/", 500), "not steady", Shot(200), Shot(200), files,
                             shots_compare.frames(pictures["old"], pictures["again"]), unsteady="old")]
@@ -365,9 +368,19 @@ def test_the_page_and_the_proof_name_the_marks(tmp_path):
     page, proof = (output / "index.html").read_text(), (output / "proof.md").read_text()
     assert ("A red line under a change marks it, with a bar down its left side when it is taller than 32 px. "
             "A red arrow on one side shows where the other side added or removed something.</p>") in page
-    assert "so a difference there proves nothing. The red mark shows where.</p>" in page
+    assert "so a difference there proves nothing. The red mark shows where.</p><section" in page
     assert f"each change marked in red; the rest moved down by {found[0][2]} px." in proof and ": new screen." in proof
+    assert "**2. red at 500 px**: before on the left, after on the right, each change marked in red.\n" in proof
     before = Image.open(next(path for path in (output / "img").glob("01-*-before.png") if "-change-" not in path.name)).convert("RGB")
     assert ImageChops.difference(before, shots_compare.marked(pictures["old"], [found[0][0]])).getbbox() is None
-    (*_, moved), = shots_page.save(output, 9, results[2])["crops"]
+    (*_, moved), = shots_page.save(output, 9, results[3])["crops"]
     assert moved == ""
+
+
+def test_a_page_with_no_changed_screen_says_so(tmp_path):
+    """With every screen the same, the page says so under its Changed screens heading."""
+    code(LINES).save(tmp_path / "same.png")
+    files = {"old": tmp_path / "same.png", "new": tmp_path / "same.png"}
+    result = shots.Result(shots.Screen("same", "/", 500), "unchanged", Shot(200), Shot(200), files)
+    shots_page.write(tmp_path / "out", [result], {"base_ref": "base", "base": "a" * 40, "head": "b" * 40, "root": ".", "widths": [500], "seconds": 0})
+    assert "none.</p><h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>" in (tmp_path / "out" / "index.html").read_text()
