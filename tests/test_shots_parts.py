@@ -380,3 +380,10 @@ def test_a_fixed_sidebar_and_a_change_inside_the_moved_rows():
     after = painted(banded(600, offset=100, inserted=40), (0, 0, 40, 600), (200, 220, 260, 240), (200, 310, 260, 314), color=(20, 20, 60))
     assert shots_compare.moves(before, after, shots_compare.frames(before, after)) == [
         ((40, 100, 300, 100), (40, 100, 300, 140), 40), ((40, 180, 300, 200), (40, 220, 300, 240), 40)]
+
+
+def test_a_fixed_sidebar_on_a_page_that_grew():
+    """On a longer page the sidebar column that stays put is still left out of the move."""
+    before = painted(banded(400, offset=100), (0, 0, 40, 400), color=(20, 20, 60))
+    after = painted(banded(440, offset=100, inserted=40), (0, 0, 40, 440), color=(20, 20, 60))
+    assert shots_compare.moves(before, after, shots_compare.frames(before, after)) == [((40, 100, 300, 100), (40, 100, 300, 140), 40)]

@@ -109,9 +109,10 @@ def shift(old, new, top, bottom):
 
 
 def changed_columns(before, after, box):
-    """Return (left, right): the columns of box where the two pictures differ, gray past the shorter one."""
+    """Return (left, right): the columns of box where the two pictures differ, within the rows both pictures hold."""
     size = (max(before.width, after.width), max(before.height, after.height))
-    columns = changed_mask(padded(before, size).crop(box), padded(after, size).crop(box)).getbbox()
+    shared = (*box[:3], max(min(box[3], before.height, after.height), box[1] + 1))
+    columns = changed_mask(padded(before, size).crop(shared), padded(after, size).crop(shared)).getbbox()
     return (box[0] + columns[0], box[0] + columns[2]) if columns else (box[0], box[2])
 
 
