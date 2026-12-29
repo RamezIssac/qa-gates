@@ -435,3 +435,52 @@ def test_only_a_box_wholly_inside_another_is_dropped(box, kept):
     page = Image.new("RGB", (400, 700), "white")
     outer = (100, 200, 300, 600)
     assert [change[1] for change in shots_compare.moves(page, page, [outer, box])] == ([outer, box] if kept else [outer])
+
+
+FIELD, FORM_TOP, ROW = 130, 150, 45  # a form field's height, the first field's top, a table row's height
+
+
+def form(fields, width, rows=4):
+    """Return a report page: a filter form with one titled list box per field, a button, then a table of rows."""
+    image = Image.new("RGB", (width, FORM_TOP + FIELD * len(fields) + 100 + ROW * rows + 40), (243, 246, 249))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((10, 100, width - 10, FORM_TOP + FIELD * len(fields) + 70), fill="white", outline=(222, 226, 230))
+    for index, (title, options) in enumerate(fields):
+        top = FORM_TOP + FIELD * index
+        draw.text((35, top), title, fill=(33, 37, 41), font=FONT)
+        draw.rounded_rectangle((35, top + 25, width - 35, top + 110), 5, outline=(206, 212, 218))
+        for line, option in enumerate(options):
+            draw.text((50, top + 32 + 18 * line), option, fill=(33, 37, 41), font=FONT)
+    table = FORM_TOP + FIELD * len(fields) + 100
+    for row in range(rows):
+        draw.rectangle((35, table + ROW * row, width - 35, table + ROW * (row + 1)), fill=(240, 240, 240) if row % 2 else "white", outline=(222, 226, 230))
+        draw.text((48, table + ROW * row + 14), f"Client {row + 1}   {100000 + 1234 * row:,}.00", fill=(33, 37, 41), font=FONT)
+    return image
+
+
+FIELDS = [(f"Field {number}", [f"Option {number}.{line}" for line in range(2 + number % 3)]) for number in range(5)]
+ADDED = ("Added field", ["One", "Two", "Three"])
+TABLE = FORM_TOP + FIELD * len(FIELDS) + 100
+EDITS = {  # name: (before fields, before rows, after fields, after rows, the rows of the edit on the before side, on the after side)
+    "field removed": (FIELDS, 4, FIELDS[:2] + FIELDS[3:], 4, (FORM_TOP + 2 * FIELD, FORM_TOP + 3 * FIELD), None),
+    "last field removed": (FIELDS, 4, FIELDS[:-1], 4, (FORM_TOP + 4 * FIELD, FORM_TOP + 5 * FIELD), None),
+    "field added": (FIELDS, 4, FIELDS[:2] + [ADDED] + FIELDS[2:], 4, None, (FORM_TOP + 2 * FIELD, FORM_TOP + 3 * FIELD)),
+    "field moved": (FIELDS, 4, [FIELDS[0], FIELDS[3], *FIELDS[1:3], FIELDS[4]], 4, (FORM_TOP + FIELD, FORM_TOP + 4 * FIELD), None),
+    "page shorter": (FIELDS, 6, FIELDS, 3, (TABLE + 3 * ROW, TABLE + 6 * ROW), None),
+    "page longer": (FIELDS, 3, FIELDS, 6, None, (TABLE + 3 * ROW, TABLE + 6 * ROW)),
+}
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("edit", list(EDITS))
+def test_a_changed_screen_has_a_mark_at_its_change(edit, width):
+    """A page that differs gets at least one change of its own, not the fallback, with a red mark drawn on the rows of the edit."""
+    old_fields, old_rows, new_fields, new_rows, *places = EDITS[edit]
+    before, after = form(old_fields, width, old_rows), form(new_fields, width, new_rows)
+    boxes = shots_compare.frames(before, after)
+    assert boxes and [change for box in boxes for change in shots_compare.box_moves(before, after, box)]
+    found = shots_compare.moves(before, after, boxes)
+    for side, (image, place) in enumerate(zip((before, after), places)):
+        if place:
+            assert any(change[side][1] < place[1] and place[0] <= change[side][3] for change in found)
+            assert ImageChops.difference(shots_compare.marked(image, [change[side] for change in found]), image).getbbox()
