@@ -90,10 +90,11 @@ def marked(image, boxes):
             draw.polygon([(tip, top), (back, top - ARROW // 2), (back, top + ARROW // 2)], fill=MARK)
             continue
         line = bottom + 2 if bottom + 2 + MARK_WIDTH <= copy.height else max(top - 2 - MARK_WIDTH, 0)
-        middle, half = (left + right) // 2, max(right - left, ARROW) // 2
-        draw.rectangle((middle - half, line, middle + half - 1, line + MARK_WIDTH - 1), fill=MARK)
+        middle = (left + right) // 2
+        start, end = (left, right) if right - left >= ARROW else (middle - ARROW // 2, middle + ARROW // 2)
+        draw.rectangle((start, line, end - 1, line + MARK_WIDTH - 1), fill=MARK)
         if bottom - top > 2 * TILE:
-            side = middle - half - 2 - MARK_WIDTH if middle - half >= 2 + MARK_WIDTH else middle + half + 2
+            side = start - 2 - MARK_WIDTH if start >= 2 + MARK_WIDTH else end + 2
             draw.rectangle((side, min(top, line), side + MARK_WIDTH - 1, max(bottom, line + MARK_WIDTH) - 1), fill=MARK)
     return copy
 

@@ -1,5 +1,7 @@
 """Which differences of a moved page get a mark: lines the browser rounded to whole pixels and redrawn edges do not, real changes do."""
 
+import random
+
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
@@ -96,15 +98,18 @@ def test_a_changed_colour_in_a_moved_line_is_marked():
     assert len(found) == 2 and round(40 + 20 * PITCH) <= found[1][1][1] < round(40 + 21 * PITCH)
 
 
-def card(lines, edge):
-    """Return a light page with a white card around lines from row 20, its bottom edge row in colour edge, as a browser draws a border at a fraction of a pixel."""
+def card(lines, edge, moved=None):
+    """Return a light page with a white card around lines from row 20, its bottom edge row in colour edge, as a browser draws a border at a fraction of a pixel.
+
+    moved maps a line index to extra pixels it moves by itself.
+    """
     image = Image.new("RGB", (300, 400), (241, 245, 249))
     draw = ImageDraw.Draw(image)
     bottom = round(30 + len(lines) * PITCH)
     draw.rectangle((20, 20, 279, bottom - 1), fill=(255, 255, 255))
     draw.line((20, bottom, 279, bottom), fill=edge)
     for index, text in enumerate(lines):
-        draw.text((40, round(30 + index * PITCH)), text, fill=(31, 35, 40), font=FONT)
+        draw.text((40, round(30 + index * PITCH) + (moved or {}).get(index, 0)), text, fill=(31, 35, 40), font=FONT)
     draw.text((40, bottom + 20), "Footer under the card", fill=(31, 35, 40), font=FONT)
     return image
 
@@ -198,10 +203,55 @@ def test_a_picture_with_several_marks_names_them_and_the_last_move(tmp_path):
 
 
 def test_a_faded_line_on_a_page_where_nothing_moved_is_marked():
-    """Redrawn edges are forgiven only where something moved: a line faded to half its colour in place is a change."""
+    """Redrawn edges are forgiven only where something moved: a line faded to half its colour in place is a change, as is a reworded one."""
     half = tuple((ink + ground) // 2 for ink, ground in zip(INK, GROUND))
-    (old_box, new_box, dy), = changes(code(LINES), code(LINES, ink={6: half}))
+    after_lines = [*LINES[:20], LINES[20].replace("140", "149"), *LINES[21:]]
+    (old_box, new_box, dy), _ = changes(code(LINES), code(after_lines, ink={6: half}))
     assert (new_box[1], new_box[3], dy) == (*glyphs(6), 0) and old_box == new_box
+
+
+def test_a_line_moved_alone_above_a_redrawn_edge_keeps_its_mark():
+    """In a grown card, a line that moved 2 px by itself is marked even when the card edge under it is forgiven as redrawn."""
+    before, after = card(CARD, (226, 232, 240)), card(["Empty values", *CARD], (233, 238, 244), moved={3: 2})
+    assert len(changes(before, after)) == 2
+
+
+@pytest.mark.parametrize("taller", [5, -5])
+def test_a_block_that_changed_height_in_place_does_not_move_the_rest(taller):
+    """A block grows or shrinks into the blank rows under it: the rest stays, dy is 0 and both boxes cover the taller block."""
+    before, after = (Image.new("RGB", (300, 300), "white") for _ in range(2))
+    ImageDraw.Draw(before).rectangle((50, 100, 99, 119), fill="black")
+    ImageDraw.Draw(after).rectangle((50, 100, 99, 119 + taller), fill="black")
+    (old_box, new_box, dy), = changes(before, after)
+    assert dy == 0 and old_box[1::2] == new_box[1::2] and new_box[3] >= 120 + min(taller, 0)
+
+
+def test_a_blank_gap_that_grew_is_marked_where_it_starts():
+    """Lines under a gap that grew by 5 px move 5 px: an arrow where the gap starts before, a line under the 5 added rows after."""
+    before, after = (Image.new("RGB", (500, 300), "white") for _ in range(2))
+    for image, gap in ((before, 0), (after, 5)):
+        ImageDraw.Draw(image).text((30, 40), "Above the gap", fill="black", font=FONT)
+        ImageDraw.Draw(image).text((300, 100 + gap), "Below it", fill="black", font=FONT)
+    (old_box, new_box, dy), = changes(before, after)
+    assert dy == 5 and old_box[1] == old_box[3] == new_box[3] - 5 and old_box[::2] == new_box[::2] and 300 <= old_box[0] < old_box[2] <= 400
+
+
+def test_content_is_what_differs_from_the_row_above_the_box():
+    """content() compares each row of box with the one row just above it."""
+    image = Image.new("RGB", (10, 6), "red")
+    image.putpixel((4, 1), (0, 0, 0))
+    assert shots_compare.content(image, (0, 1, 10, 6)) == (4, 0, 5, 1)
+    ImageDraw.Draw(image).rectangle((0, 2, 9, 5), fill="blue")
+    image.putpixel((4, 4), (0, 0, 0))
+    assert shots_compare.content(image, (0, 3, 10, 6)) == (4, 1, 5, 2)
+
+
+def test_a_change_that_starts_at_the_box_bottom_belongs_to_the_next_box():
+    """box_moves() keeps the changes starting above the box bottom: a reworded line starting on that row is left to its own box."""
+    after_lines = [*LINES[:3], LINES[3].replace("21", "28"), *LINES[4:20], LINES[20].replace("140", "149"), *LINES[21:]]
+    before, after = code(LINES), code(after_lines)
+    start = shots_compare.box_moves(before, after, (0, 0, 500, 900))[1][0][1]
+    assert [len(shots_compare.box_moves(before, after, (0, 0, 500, bottom))) for bottom in (start, start + 1)] == [1, 2]
 
 
 @pytest.mark.parametrize(("pixel", "own", "side", "found"), [
@@ -220,16 +270,17 @@ def test_a_mix_takes_one_share_of_the_side_colour_in_every_channel(pixel, own, s
 
 
 def grid():
-    """Return a 5 by 5 picture whose pixels all differ, none a mix of two neighbours."""
+    """Return a 5 by 5 picture of random colours, none a mix of two others."""
+    shuffle = random.Random(7)
     image = Image.new("RGB", (5, 5))
-    image.putdata([((x * 60 + y * 20) % 256, (y * 60 + x * 15) % 256, (x * y * 40 + 30) % 256) for y in range(5) for x in range(5)])
+    image.putdata([tuple(shuffle.randrange(256) for _ in range(3)) for _ in range(25)])
     return image
 
 
 def mixed_with(image, pixel, side):
-    """Return a copy of image with pixel set halfway to the colour of the pixel at side."""
-    copy = image.copy()
-    copy.putpixel(pixel, tuple((own + other) // 2 for own, other in zip(image.getpixel(pixel), image.getpixel(side))))
+    """Return a copy of image with pixel set halfway to side: the colour of that pixel, or a colour."""
+    copy, colour = image.copy(), side if len(side) == 3 else image.getpixel(side)
+    copy.putpixel(pixel, tuple((own + other) // 2 for own, other in zip(image.getpixel(pixel), colour)))
     return copy
 
 
@@ -244,6 +295,9 @@ def mixed_with(image, pixel, side):
     ((1, 2), (0, 2), (0, 0, 5, 5), True),
     ((3, 2), (4, 2), (0, 0, 5, 5), True),
     ((2, 2), (3, 3), (0, 3, 5, 5), True),  # rows outside old_box are not looked at
+    ((2, 3), (3, 4), (0, 1, 5, 3), True),
+    ((2, 4), (0, 0, 0), (0, 0, 5, 5), False),  # no neighbour under the last row
+    ((4, 2), (0, 3), (0, 0, 5, 5), False),  # none right of the last column
 ])
 def test_a_redrawn_edge_mixes_each_changed_pixel_with_an_old_neighbour(pixel, side, old_box, found):
     """redrawn() is True when every changed pixel in the rows of old_box mixes its old colour with one above, below, left or right of it."""

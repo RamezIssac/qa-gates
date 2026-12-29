@@ -302,6 +302,8 @@ def red(image):
 @pytest.mark.parametrize(("box", "drawn"), [
     ((40, 10, 60, 22), (40, 24, 60, 27)),  # a line two rows under, MARK_WIDTH thick
     ((50, 10, 51, 11), (44, 13, 56, 16)),  # a narrow change gets a line ARROW wide
+    ((50, 10, 63, 22), (50, 24, 63, 27)),  # a wider one a line as wide as it
+    ((40, 5, 60, 598), (35, 0, 60, 598)),  # as tall as the page: the line goes to its top row
     ((40, 100, 60, 132), (40, 134, 60, 137)),  # 2 * TILE tall: no bar
     ((40, 100, 60, 133), (35, 100, 60, 138)),  # taller: a bar left of it, down to the line
     ((40, 580, 60, 595), (40, 597, 60, 600)),  # the line still fits under it
@@ -319,6 +321,12 @@ def test_the_mark_lies_under_and_beside_the_change_not_on_it(box, drawn):
     assert red(marked) == drawn
     if box[3] > box[1]:
         assert red(marked.crop(box)) is None
+
+
+def test_each_box_gets_its_mark():
+    """An arrow at an empty box and a line under the box after it: every box in the list is marked."""
+    marked = shots_compare.marked(page(), [(100, 50, 200, 50), (100, 100, 200, 110)])
+    assert red(marked.crop((0, 0, 400, 80))) == (85, 44, 98, 57) and red(marked.crop((0, 80, 400, 200))) == (100, 32, 200, 35)
 
 
 def test_the_bar_runs_beside_the_change():
