@@ -136,12 +136,12 @@ def box_moves(before, after, box):
         if tag == "equal":
             pairs += [(index, index + new_first - first) for index in range(first, last)]
         elif moved and tag == "replace" and height == new_rows[new_last] - new_rows[new_first] \
-                and redrawn(before, after, old_rows[first], new_rows[new_first], height, columns):
+                and redrawn(before, after, (columns[0], old_rows[first], columns[1], old_rows[last]), new_rows[new_first]):
             pairs.append((first, new_first))
         else:
             spans += [*regrown(old_rows, new_rows, pairs), (first, last, new_first, new_last)]
             pairs = []
-    return [span_change(before, after, columns, old_rows, new_rows, span) for span in joined([*spans, *regrown(old_rows, new_rows, pairs)], old_rows, new_rows)
+    return [span_change(before, after, columns, (old_rows, new_rows), span) for span in joined([*spans, *regrown(old_rows, new_rows, pairs)], old_rows, new_rows)
             if min(old_rows[span[0]], new_rows[span[2]]) < box[3]]
 
 
@@ -176,10 +176,10 @@ def mixed(pixel, own, side):
     return low <= high
 
 
-def redrawn(before, after, old_top, new_top, height, columns):
-    """Return True when each changed after pixel lies between its old colour and an old neighbour's: an edge drawn a fraction of a pixel away."""
-    left, right = columns
-    for offset in range(height):
+def redrawn(before, after, old_box, new_top):
+    """Return True when each changed after pixel from row new_top mixes its old colour in old_box with an old neighbour's: an edge redrawn off by a fraction."""
+    left, old_top, right, old_bottom = old_box
+    for offset in range(old_bottom - old_top):
         old, above, below = (before.crop((left, row, right, row + 1)).tobytes() for row in
                              (old_top + offset, max(old_top + offset - 1, 0), min(old_top + offset + 1, before.height - 1)))
         new = after.crop((left, new_top + offset, right, new_top + offset + 1)).tobytes()
@@ -202,9 +202,9 @@ def joined(spans, old_rows, new_rows):
     return out
 
 
-def span_change(before, after, columns, old_rows, new_rows, span):
+def span_change(before, after, columns, rows, span):
     """Return (before box, after box, dy) of a span: its rows, the columns where they changed, and the move of the matched rows after it."""
-    first, last, new_first, new_last = span
+    (old_rows, new_rows), (first, last, new_first, new_last) = rows, span
     old_top, old_bottom, new_top, new_bottom = old_rows[first], old_rows[last], new_rows[new_first], new_rows[new_last]
     rest = last < len(old_rows) - 1 and new_last < len(new_rows) - 1
     dy = new_bottom - old_bottom if rest else 0
@@ -241,7 +241,9 @@ def crops(before, after, changes):
     groups = []
     for change in changes:
         whole = union(box for item in (*(groups[-1] if groups else ()), change) for box in item[:2])
-        if groups and overlap(reach(groups[-1], size), reach([change], size)) and whole[3] - whole[1] + 2 * PAD <= MAX_CROP_HEIGHT:
+        last, area = reach(groups[-1] if groups else [change], size), reach([change], size)
+        shared = last[0] < area[2] and area[0] < last[2] and last[1] < area[3] and area[1] < last[3]
+        if groups and shared and whole[3] - whole[1] + 2 * PAD <= MAX_CROP_HEIGHT:
             groups[-1].append(change)
         else:
             groups.append([change])
@@ -252,11 +254,6 @@ def crops(before, after, changes):
 def reach(changes, size):
     """Return the crop area holding the before and after boxes of changes."""
     return crop_box(union(box for change in changes for box in change[:2]), size)
-
-
-def overlap(first, second):
-    """Return True when two areas share a pixel."""
-    return first[0] < second[2] and second[0] < first[2] and first[1] < second[3] and second[1] < first[3]
 
 
 def padded(image, size):

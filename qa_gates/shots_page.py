@@ -139,7 +139,7 @@ def page(results, shown, pictures, problems, info, *, sheets):
             '<ul class="counts">' + "".join(f"<li><b>{value}</b>{label}</li>" for label, value in counts) + "</ul>",
             '<p class="note">One picture of every change: ' + (", ".join(f'<a href="{escape(name)}">{escape(name)}</a>' for name in sheets) or "none") + ".</p>",
             "<h2>Changed screens</h2><p class=\"note\">A red line under a change marks it, with a bar down its left side when it is "
-            "taller than a line. A red arrow on one side shows where the other side added or removed something.</p>" if shown else "<h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>"]
+            "taller than 32 px. A red arrow on one side shows where the other side added or removed something.</p>" if shown else "<h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>"]
     sections = [screen_section(number, result, files) for number, (result, files) in enumerate(zip(shown, pictures), start=1)]
     body += [section for result, section in zip(shown, sections) if result.state != "not steady"]
     body.append(problem_table(problems))
