@@ -120,7 +120,11 @@ def changed_columns(before, after, box):
 
 
 def moves(before, after, boxes):
-    """Return [(before box, after box, dy)]: per changed box, the parts a vertical move of the rest does not explain; the boxes when none is left."""
+    """Return [(before box, after box, dy)]: per changed box, the parts a vertical move of the rest does not explain; the boxes when none is left.
+
+    A box inside another is left to the outer one, whose columns and rows hold it.
+    """
+    boxes = [box for box in boxes if not any(other != box and other[0] <= box[0] and other[1] <= box[1] and box[2] <= other[2] and box[3] <= other[3] for other in boxes)]
     found = [change for box in boxes for change in box_moves(before, after, box)]
     return found or [((box[0], min(box[1], before.height), min(box[2], before.width), min(box[3], before.height)), box, 0) for box in boxes]
 
@@ -219,8 +223,8 @@ def span_change(before, after, columns, rows, span):
     else:
         inner = tuple(content(image, box) if box[3] > box[1] else None for image, box in zip((before, after), boxes))
     found = union(inner) or (0, 0, columns[1] - columns[0], 0)
-    old_box, new_box = ((columns[0] + found[0], box[1] + (part or (0, 0))[1], columns[0] + found[2], box[1] + part[3] if part else box[3])
-                        for box, part in zip(boxes, inner))
+    old_box, new_box = ((columns[0] + found[0], box[1] + part[1], columns[0] + found[2], box[1] + part[3]) if part  # a blank side is the place of the other's part
+                        else (columns[0] + found[0], box[1], columns[0] + found[2], box[1] if any(inner) else box[3]) for box, part in zip(boxes, inner))
     return old_box, new_box, dy
 
 

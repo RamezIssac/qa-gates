@@ -384,3 +384,39 @@ def test_a_page_with_no_changed_screen_says_so(tmp_path):
     result = shots.Result(shots.Screen("same", "/", 500), "unchanged", Shot(200), Shot(200), files)
     shots_page.write(tmp_path / "out", [result], {"base_ref": "base", "base": "a" * 40, "head": "b" * 40, "root": ".", "widths": [500], "seconds": 0})
     assert "none.</p><h2>Changed screens</h2><p>None: every screen looks the same before and after.</p>" in (tmp_path / "out" / "index.html").read_text()
+
+
+def test_a_box_inside_another_is_left_to_the_outer_one():
+    """The changes of an outer box and a box inside it are those of the outer box alone."""
+    after_lines = [*LINES[:5], '    "empty_group_row": null,', *LINES[5:20], LINES[20].replace("140", "149"), *LINES[21:]]
+    before, after = code(LINES), code(after_lines)
+    outer, inner = (0, 100, 500, 900), (60, 400, 120, 420)
+    assert shots_compare.moves(before, after, [outer, inner]) == shots_compare.moves(before, after, [outer])
+
+
+def test_a_blank_side_is_the_place_of_the_other_sides_part():
+    """Blank rows on one side against a block on the other: the blank side gets an empty box at its top, the block its own box."""
+    before, after = Image.new("RGB", (100, 100), "white"), Image.new("RGB", (100, 110), "white")
+    ImageDraw.Draw(after).rectangle((40, 20, 59, 29), fill="black")
+    old_box, new_box, dy = shots_compare.span_change(before, after, (0, 100), ([10, 15, 100], [10, 20, 30, 110]), (0, 1, 0, 2))
+    assert (old_box, new_box, dy) == ((40, 10, 60, 10), (40, 20, 60, 30), 15)
+
+
+@pytest.mark.parametrize("moved", ["added", "removed"])
+def test_a_change_whose_one_side_starts_above_the_box_bottom_belongs_to_the_box(moved):
+    """Under an added or removed line, a reworded line starts on different rows on each side: the earlier side places it in the box."""
+    lines = [*LINES[:5], '    "empty_group_row": null,', *LINES[5:]] if moved == "added" else [*LINES[:5], *LINES[6:]]
+    after_lines = [line.replace("140", "149") for line in lines]
+    before, after = code(LINES), code(after_lines)
+    reworded = shots_compare.box_moves(before, after, (0, 100, 500, 900))[-1]
+    bottom = min(reworded[0][1], reworded[1][1]) + 1
+    assert shots_compare.box_moves(before, after, (0, 100, 500, bottom))[-1] == reworded
+
+
+def test_a_rule_faded_above_a_grown_end_is_marked():
+    """Nothing moved above rows added at the page end: a rule faded in place there is a change of its own."""
+    before, after = Image.new("RGB", (100, 100), "white"), Image.new("RGB", (100, 130), "white")
+    ImageDraw.Draw(before).line((10, 20, 90, 20), fill=(0, 0, 0))
+    ImageDraw.Draw(after).line((10, 20, 90, 20), fill=(128, 128, 128))
+    ImageDraw.Draw(after).rectangle((0, 100, 99, 129), fill="black")
+    assert len(shots_compare.moves(before, after, shots_compare.frames(before, after))) == 2
