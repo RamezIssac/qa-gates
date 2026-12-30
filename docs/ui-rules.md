@@ -2,6 +2,7 @@
 
 Rules for the screens of a business application that people work in all day, such as an ERP: entry forms, lists, reports, prints, and the pages around them, in English and in Arabic.
 Each rule has a number and an example. The [qa-checklist skill](checklist.md) compares the pictures of a changed screen with them and names what is left open by number.
+The rules say what a screen does; the guides of the [modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) skill say how to build it, and where the two disagree, the rule wins.
 *Checked* marks a rule that is covered in part by a test in a package behind such screens, or by [`qa-gates shots`](shots.md). A person or an agent still looks at the picture.
 
 ## A form

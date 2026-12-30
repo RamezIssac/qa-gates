@@ -92,7 +92,7 @@ Repeat until every survivor is killed or named equivalent. Record coverage and k
 ## 5. proof
 
 - With a `shots` table in the project's settings: take the before and after pictures with `qa-gates shots --base <base>` (`--publish` on a public repository), look once at `proofs/shots/sheet.png`, and paste `proofs/shots/proof.md` into the PR text as its Proof section. See [Before and after pictures](../../docs/shots.md).
-- When the change touches a screen: read the [UI rules](https://github.com/RamezIssac/qa-gates/blob/main/docs/ui-rules.md), compare the pictures with them, and name the number of each rule left open on the `proof` line.
+- Before building or changing a screen: read the [UI rules](https://github.com/RamezIssac/qa-gates/blob/main/docs/ui-rules.md), then look up the matching guide with the [modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) skill when it is installed; where the two disagree, the UI rule wins. Check that a suggested feature works in the browsers the project supports. Afterwards compare the pictures with the rules and name the number of each rule left open on the `proof` line.
 - With the `proof-of-work` skill installed: invoke it. Add the numbers from steps 3 and 4 and the ticked checklist.
 - With a project proof convention: follow it, with the same numbers.
 - With neither: save the ticked checklist to a file and write the minimal page:
