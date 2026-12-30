@@ -53,8 +53,14 @@ def write(output, results, info, publish=False):
         old.unlink(missing_ok=True)
     (output / "img").mkdir(exist_ok=True)
     order = ("changed", "new screen", "not steady")
-    pictured = sorted((result for result in results if result.state in order), key=lambda result: order.index(result.state))
-    saved = [save(output, number, result) for number, result in enumerate(pictured, start=1)]
+    pictured, saved = [], []
+    ordered = sorted((result for result in results if result.state in order), key=lambda result: order.index(result.state))
+    for number, result in enumerate(ordered, start=1):
+        try:
+            saved.append(save(output, number, result))
+            pictured.append(result)
+        except Exception as error:  # the screen is listed as failed, the other screens are kept
+            result.state, result.error = "failed", f"its pictures could not be saved: {type(error).__name__}: {error}"
     shown = [result for result in pictured if result.state != "not steady"]
     pictures = saved[:len(shown)]
     sheets = compare.sheets([(f"{number}. {result.screen.title}", Image.open(output / files["pair"]))
@@ -134,7 +140,7 @@ def page(results, shown, pictures, problems, info, *, sheets):
     by_state = {state: [result for result in results if result.state == state] for state in ("changed", "new screen", "not steady", "failed", "unchanged")}
     new = sum(problem["new"] for _, problem in problems)
     counts = [("screens", len(results)), ("changed", len(by_state["changed"])), ("new screens", len(by_state["new screen"])),
-              ("new problems", new), ("not steady", len(by_state["not steady"])), ("unchanged", len(by_state["unchanged"]))]
+              ("new problems", new), ("not steady", len(by_state["not steady"])), ("failed", len(by_state["failed"])), ("unchanged", len(by_state["unchanged"]))]
     body = [f"<h1>Screens before and after</h1><p class=\"meta\">{escape(meta(info))}</p>",
             '<ul class="counts">' + "".join(f"<li><b>{value}</b>{label}</li>" for label, value in counts) + "</ul>",
             '<p class="note">One picture of every change: ' + (", ".join(f'<a href="{escape(name)}">{escape(name)}</a>' for name in sheets) or "none") + ".</p>",
@@ -144,8 +150,8 @@ def page(results, shown, pictures, problems, info, *, sheets):
     body += [section for result, section in zip(shown, sections) if result.state != "not steady"]
     body.append(problem_table(problems))
     if by_state["failed"]:
-        items = "".join(f"<li>{escape(result.screen.title)}: {escape(result.new.error)}</li>" for result in by_state["failed"])
-        body.append(f'<h2>Failed</h2><p class="note">These screens could not be opened on the new version.</p><ul class="plain">{items}</ul>')
+        items = "".join(f"<li>{escape(result.screen.title)}: {escape(result.error)}</li>" for result in by_state["failed"])
+        body.append(f'<h2>Failed</h2><p class="note">These screens are not shown.</p><ul class="plain">{items}</ul>')
     if by_state["not steady"]:
         body.append('<h2>Not steady</h2><p class="note">These screens differed from themselves when taken twice, '
                     "so a difference there proves nothing. The red mark shows where.</p>")
@@ -187,6 +193,7 @@ def proof(results, shown, pictures, problems, info, *, links):
         moved = "; ".join(crop[3] for crop in files["crops"] if crop[3])
         what = "new screen" if result.state == "new screen" else "before on the left, after on the right, each change marked in red" + (f"; {moved}" if moved else "")
         lines += [f"**{number}. {result.screen.title}**: {what}.", "", f"![{result.screen.title}, before and after]({links[files['pair']]})", ""]
+    lines += [line for result in results if result.state == "failed" for line in (f"**Failed: {result.screen.title}**: {result.error}", "")]
     if new:
         lines += ["| Screen | New problem | Detail |", "|---|---|---|"]
         lines += [f"| {result.screen.title} | {problem['kind']} | {problem['detail'].replace('|', '/')} |" for result, problem in new]
@@ -199,7 +206,7 @@ def record(results, pictures, shown, info):
     return {**info, "screens": [{
         "name": result.screen.name, "path": result.screen.path, "width": result.screen.width, "language": result.screen.language,
         "click": list(result.screen.click), "state": result.state, "frames": [list(box) for box in result.boxes],
-        "status": {"old": result.old.status, "new": result.new.status}, "problems": result_problems(result),
+        "status": {"old": result.old.status, "new": result.new.status}, "problems": result_problems(result), "error": result.error,
         "pictures": files.get(id(result), {}),
     } for result in results]}
 

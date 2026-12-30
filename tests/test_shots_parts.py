@@ -2,6 +2,7 @@
 
 import json
 import os
+from html import escape
 import subprocess
 import sys
 from pathlib import Path
@@ -212,7 +213,7 @@ def test_summary_lists_changed_screens_by_name(tmp_path):
     results = [result("changed", tmp_path, [(1, 1, 5, 5)]), result("unchanged", tmp_path)]
     text = shots.summary(results, INFO, 9, [Path("proofs/shots/index.html")])
     assert text.splitlines()[:3] == ["qa-gates shots: 2 screens, 6 pictures, 9 s, base aaaaaaaaaaaa", "  changed 1: /dashboard/ at 390 px, ar", "  new screen 0"]
-    assert "  problems 0: 0 new, 0 were there before" in text and text.endswith("  proofs/shots/index.html")
+    assert "  problems 0: 0 new, 0 were there before" in text and text.endswith("  proofs/shots/index.html") and "\n  unchanged 1\n" in text
 
 
 def test_watch_logs_files_read_from_the_working_copy(tmp_path):
@@ -437,3 +438,62 @@ def test_the_shots_command_is_listed_with_its_help(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     assert "shots before and after pictures of the screens in [tool.qa-gates.shots], changed ones marked" in " ".join(capsys.readouterr().out.split())
+
+
+def test_a_screen_whose_pictures_cannot_be_saved_fails_alone(tmp_path):
+    """A screen whose picture cannot be read is failed with the error named; the other screens and every output file stay."""
+    for name in "abcd":
+        (tmp_path / name).mkdir()
+    results = [result("changed", tmp_path / name, [(40, 50, 90, 70)]) for name in "abcd"]
+    for found, name in zip(results[1:3], ("/broken/", "/lost/")):
+        found.screen = shots.Screen(name, name, 390)
+        found.files["old"].write_bytes(b"not a picture")
+    out = tmp_path / "out"
+    written = shots_page.write(out, results, INFO)
+    errors = [found.error for found in results]
+    assert [found.state for found in results] == ["changed", "failed", "failed", "changed"]
+    assert errors[1].startswith("its pictures could not be saved: UnidentifiedImageError: cannot identify image file")
+    assert sorted({path.name[:2] for path in (out / "img").iterdir()}) == ["01", "04"] and [path.name for path in written][-2:] == ["proof.md", "shots.json"]
+    proof, html = (out / "proof.md").read_text(), (out / "index.html").read_text()
+    assert (out / "sheet.png").exists() and "**2. /dashboard/ at 390 px, ar**" in proof
+    assert f"**Failed: /broken/ at 390 px**: {errors[1]}\n\n**Failed: /lost/ at 390 px**: {errors[2]}\n" in proof
+    assert f'<ul class="plain"><li>/broken/ at 390 px: {escape(errors[1])}</li><li>/lost/ at 390 px: {escape(errors[2])}</li></ul>' in html
+    assert ('<ul class="counts"><li><b>4</b>screens</li><li><b>2</b>changed</li><li><b>0</b>new screens</li><li><b>0</b>new problems</li>'
+            "<li><b>0</b>not steady</li><li><b>2</b>failed</li><li><b>0</b>unchanged</li></ul>") in html
+    screens = json.loads((out / "shots.json").read_text())["screens"]
+    assert [screen["error"] for screen in screens] == errors and screens[1]["status"] == {"old": 200, "new": 200}
+    assert f"  failed 2: /broken/ at 390 px ({errors[1]}), /lost/ at 390 px ({errors[2]})" in shots.summary(results, INFO, 1, written)
+
+
+class Takes:
+    """A camera that saves the picture listed for each (side, second take), or returns the error listed instead."""
+
+    def __init__(self, pictures):
+        self.pictures = pictures
+
+    def shoot(self, url, screen, target, state=None):
+        picture = self.pictures["old" if url.endswith(":1") else "new", "-again" in target.name]
+        if isinstance(picture, str):
+            return Shot(error=picture)
+        picture.save(target)
+        return Shot(200)
+
+
+def test_a_side_that_cannot_be_opened_again_fails_the_screen(tmp_path):
+    """A screen that differs is failed when one side's second take fails, not steady when it differs, changed when both repeat."""
+    sides = {name: shots.Side(name, tmp_path, {}, tmp_path / "log", port) for name, port in (("old", 1), ("new", 2))}
+    old, new = page(), painted(page(), (5, 5, 50, 50))
+    found = shots.photograph(Takes({("old", False): old, ("new", False): new, ("old", True): "Timeout 30000ms exceeded.", ("new", True): new}),
+                             sides, SCREEN, tmp_path, {})
+    assert (found.state, found.error) == ("failed", "the old version could not be opened again: Timeout 30000ms exceeded.")
+    assert (found.screen, found.old.status, found.new.status, sorted(found.files)) == (SCREEN, 200, 200, ["new", "old"])
+    found = shots.photograph(Takes({("old", False): old, ("new", False): "Timeout"}), sides, SCREEN, tmp_path, {})
+    assert (found.state, found.error, found.screen, found.old.status, found.new.error) == ("failed", "the new version could not be opened: Timeout", SCREEN, 200, "Timeout")
+    assert sorted(found.files) == ["new", "old"]
+    flaky = painted(old, (100, 100, 120, 120)).convert("RGBA")
+    found = shots.photograph(Takes({("old", False): old, ("new", False): new, ("old", True): flaky, ("new", True): "Timeout"}), sides, SCREEN, tmp_path, {})
+    assert (found.state, found.error) == ("failed", "the new version could not be opened again: Timeout")
+    found = shots.photograph(Takes({("old", False): old, ("new", False): new, ("old", True): flaky, ("new", True): new}), sides, SCREEN, tmp_path, {})
+    assert (found.state, found.unsteady, found.boxes, found.files["again"].name) == ("not steady", "old", [(100, 100, 120, 120)], "dashboard-390-ar-old-again.png")
+    found = shots.photograph(Takes({("old", False): old, ("new", False): new, ("old", True): old.convert("RGBA"), ("new", True): new}), sides, SCREEN, tmp_path, {})
+    assert (found.state, found.boxes, found.error) == ("changed", [(5, 5, 50, 50)], "")
