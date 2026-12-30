@@ -46,6 +46,7 @@ Details: [Exceptions and the baseline](docs/configuration.md#exceptions-and-the-
 | [Configuration reference](docs/configuration.md) | Every hook and rule code, house rules, the settings file, which findings count, exceptions and the baseline, private names, the PR report and its blast radius, workflow inputs |
 | [The qa-checklist skill](docs/checklist.md) | Steps, install per harness, the `AGENTS.md` line, custom steps |
 | [Before and after pictures](docs/shots.md) | `qa-gates shots`: the project's screens on the old and the new version, changed ones marked, the proof page and the PR's Proof section |
+| [UI rules](docs/ui-rules.md) | Numbered rules for the screens of a business application: forms, lists, reports, prints, every page |
 | [FAQ](docs/faq.md) | Opting out, the exceptions file, the baseline, private names |
 
 ## Develop

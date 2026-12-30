@@ -10,7 +10,7 @@
 | 2 | `interaction` | On each changed form, dialog, wizard, CLI prompt, confirmation or message to a person: drops questions the case already settles, disables inputs that other inputs make irrelevant, asks each thing once; `n/a` when the change has none |
 | 3 | `simplify` | Reviews the diff for reuse, duplicates, single-use one-liners, comment and docstring length, dead code; `git diff --shortstat` before and after |
 | 4 | `mutants` | Runs `qa-gates report` locally, adds a test per missed changed line and per non-equivalent surviving mutant, names equivalent mutants |
-| 5 | `proof` | Builds the proof folder: the `proof-of-work` skill when installed, else `qa-gates proof` |
+| 5 | `proof` | Builds the proof folder: the `proof-of-work` skill when installed, else `qa-gates proof`; on a changed screen, compares the pictures with the [UI rules](ui-rules.md) |
 | 6 | `pr-text` | Writes the PR text as facts and numbers, checks it with the `docs-language` and `name-leak` hooks |
 
 The agent starts with `qa-gates checklist`, which prints the project's steps in order, and ends with that list ticked in its final report.
